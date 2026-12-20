@@ -222,3 +222,7 @@ button.armed { background: #6bff9e; color: #04210f; animation: pulse 0.5s ease-i
 .speed.fire.smash { color: #fff; text-shadow: 0 0 20px rgba(255,80,40,1), 0 0 50px rgba(255,30,0,0.8); }
 .speed.fire small { color: #ffb347; }
 @keyframes ember { from { opacity: 0.6; } to { opacity: 1; } }
+
+/* opening screen logo + credit */
+.logo-mark { width: 221px; height: auto; margin-bottom: -6px; }
+.byline { position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); margin: 0; font-size: 13px; letter-spacing: 2px; color: var(--dim); }

@@ -7,6 +7,19 @@
 <meta name="theme-color" content="#0b0f14">
 <title>Ghost Pong</title>
 <link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-title" content="Ghost Pong">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Ping pong with an invisible ball. Hear it, swing your phone, hit it.">
+<meta property="og:title" content="Ghost Pong">
+<meta property="og:description" content="Ping pong with an invisible ball. Hear it, swing your phone, hit it.">
+<meta property="og:image" content="https://ghost-pong.maksmalenica.workers.dev/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <script>
 // The game moved to its own server (online play works on any network there).
 if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pong.maksmalenica.workers.dev/' + location.search);
@@ -18,6 +31,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
 
 <!-- START -->
 <section id="s-start" class="screen active">
+  <img class="logo-mark" src="img/logo-mark.png" alt="" width="221" height="161">
   <div class="logo">GHOST<span>PONG</span></div>
   <p class="tag">Ping pong with an invisible ball.<br>Your phone is the paddle.</p>
   <ul class="tips">
@@ -28,6 +42,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
   <p id="inapp-warn" class="err hidden">⚠ You opened this inside another app. Tap ••• / the share icon and choose <b>Open in Safari</b>, or sound and motion may not work.</p>
   <button id="btn-start" class="big">Tap to start</button>
   <p id="start-err" class="err"></p>
+  <p class="byline">by: maxpax</p>
 </section>
 
 <!-- MENU -->
