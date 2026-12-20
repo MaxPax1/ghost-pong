@@ -45,6 +45,7 @@ export class Motion {
     const a = e.acceleration, ag = e.accelerationIncludingGravity, r = e.rotationRate;
     if (!a || !ag || !r || a.x == null || ag.x == null) return;
     this.hasSensor = true;
+    this.count = (this.count || 0) + 1;
     const t = performance.now();
     const gx = ag.x - a.x, gy = ag.y - a.y, gz = ag.z - a.z;
     // Work out the sign convention once, assuming the user is looking at the screen

@@ -22,6 +22,7 @@
     <li><b>Silent mode off</b>: or you won't hear anything</li>
     <li><b>Grip it tight</b>: swing the phone, don't throw it</li>
   </ul>
+  <p id="inapp-warn" class="err hidden">⚠ You opened this inside another app. Tap ••• / the share icon and choose <b>Open in Safari</b>, or sound and motion may not work.</p>
   <button id="btn-start" class="big">Tap to start</button>
   <p id="start-err" class="err"></p>
 </section>
@@ -36,15 +37,34 @@
     <button id="btn-calib" class="ghost">Calibrate swing</button>
     <button id="btn-settings" class="ghost">Settings</button>
   </div>
-  <button id="btn-howto" class="ghost">How to play</button>
+  <div class="row">
+    <button id="btn-howto" class="ghost">How to play</button>
+    <button id="btn-test" class="ghost">Sound test</button>
+  </div>
   <p id="menu-note" class="note"></p>
+</section>
+
+<!-- SOUND & SENSOR TEST -->
+<section id="s-test" class="screen">
+  <h2>Sound &amp; sensor test</h2>
+  <p class="note">You should hear: hit, the ball flying, then <b>TOK · ti · PING</b>. Swing on the <b>PING</b>.</p>
+  <div class="row">
+    <button id="test-left">◀ Ball left</button>
+    <button id="test-right">Ball right ▶</button>
+  </div>
+  <div class="row">
+    <button id="test-top" class="ghost">Topspin</button>
+    <button id="test-back" class="ghost">Backspin</button>
+  </div>
+  <div id="diag" class="diag"></div>
+  <button class="ghost back">Back</button>
 </section>
 
 <!-- HOW TO -->
 <section id="s-howto" class="screen scroll">
   <h2>How to play</h2>
   <div class="howto">
-    <p><b>The ball is a sound.</b> You hear your opponent hit it, it flies toward you and bounces on your side (<i>tok</i>). Swing just after the bounce, when the ball reaches you.</p>
+    <p><b>The ball is a sound.</b> You hear your opponent hit it and the ball fly toward you. Then comes a steady count-in: <b>TOK</b> (bounce on your side) · <i>ti</i> · <b>PING!</b> <b>Swing on the PING.</b> It always has the same rhythm, so you can feel it coming.</p>
     <p><b>Left or right?</b> With earbuds you hear which side it comes to. Ball on your forehand side means a forehand swing; on your backhand side, a backhand. Near the middle, either works.</p>
     <p><b>Power.</b> A harder swing sends a faster ball. A hard swing with perfect timing is a <b>smash</b>.</p>
     <p><b>Placement.</b> Hitting early pulls the ball cross-court, hitting late pushes it the other way.</p>
@@ -117,6 +137,7 @@
   </div>
   <div id="readout" class="readout"></div>
   <div class="footer"><span id="link-info" class="dim"></span><button id="btn-leave" class="ghost small">Leave</button></div>
+  <button id="audio-warn" class="audio-warn hidden">🔇 Sound is paused. Tap here to turn it back on</button>
   <div id="over" class="overlay hidden">
     <div id="over-title"></div>
     <div id="over-score"></div>

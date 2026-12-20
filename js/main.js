@@ -83,6 +83,36 @@ $('#btn-start').onclick = async () => {
   setTimeout(() => { if (!motion.hasSensor) $('#kbd-hint').classList.remove('hidden'); updateMenuNote(); }, 1000);
 };
 
+// Any tap anywhere restarts paused audio (iOS only allows that inside a tap).
+['touchend', 'click'].forEach((ev) => document.addEventListener(ev, () => sound.resume(), true));
+$('#audio-warn').onclick = () => sound.resume();
+
+// In-app browsers (Instagram, Messenger, …) often block motion and audio.
+if (/FBAN|FBAV|Instagram|Messenger|Line\/|Snapchat|LinkedInApp|GSA\//i.test(navigator.userAgent)) {
+  $('#inapp-warn').classList.remove('hidden');
+}
+
+// Sound & sensor test screen
+$('#btn-test').onclick = () => show('s-test');
+$('#test-left').onclick = () => sound.testBall(-1);
+$('#test-right').onclick = () => sound.testBall(1);
+$('#test-top').onclick = () => sound.testBall(0, 0.8);
+$('#test-back').onclick = () => sound.testBall(0, -0.8);
+let lastCount = 0;
+setInterval(() => {
+  const c = motion.count || 0, rate = c - lastCount; lastCount = c;
+  if (current !== 's-test') return;
+  const ok = (b) => (b ? '✅' : '❌');
+  const st = sound.ctx ? sound.ctx.state : 'not started';
+  $('#diag').innerHTML = [
+    `${ok(sound.running)} Audio: ${st}${sound.running ? '' : ' (tap anywhere)'}`,
+    `${ok(rate > 20)} Motion sensor: ${rate} readings/sec`,
+    `${ok(!!motion.calib)} Swing calibrated`,
+    `${ok($('#inapp-warn').classList.contains('hidden'))} Browser: ${$('#inapp-warn').classList.contains('hidden') ? 'OK' : 'in-app browser, open in Safari'}`,
+    `Audio delay setting: ${settings.latency}ms`,
+  ].join('<br>');
+}, 1000);
+
 let wakeLock = null;
 async function keepAwake() {
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not supported */ }
@@ -318,6 +348,7 @@ class Match {
   sendShot(shot, tLocal, label) {
     this.phase = 'rally';
     this.incoming = null;
+    sound.stopIncoming();   // cut the rest of the incoming cue (e.g. PING after an early hit)
     sound.myHit(shot); haptic(); flash('good');
     // the swing peak may have been a moment ago: launch from now so the ball is never "in the past"
     const hit = Math.max(tLocal, performance.now() - 60);
@@ -458,6 +489,7 @@ window.__gp = { get match() { return match; }, motion, sound, settings };
 
 // show connection quality in game
 setInterval(() => {
+  $('#audio-warn').classList.toggle('hidden', !(current === 's-game' && sound.ctx && !sound.running));
   const el = $('#link-info');
   if (match?.mode === 'net' && net) el.textContent = net.rtt != null ? `link ${Math.round(net.rtt)}ms` : (net.isHost ? 'host' : 'syncing…');
   else el.textContent = match ? 'practice' : '';

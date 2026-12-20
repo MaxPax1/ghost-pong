@@ -36,7 +36,14 @@ export class Sound {
     return ctx.resume();
   }
 
-  resume() { if (this.ctx && this.ctx.state !== 'running') this.ctx.resume(); }
+  // iOS pauses ("interrupted"/"suspended") web audio after an app switch, call or
+  // notification, and only allows restarting it from inside a tap.
+  resume() {
+    if (!this.ctx) return;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* ignore */ }
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+  }
+  get running() { return !!this.ctx && this.ctx.state === 'running'; }
 
   // performance.now() ms -> audio clock seconds
   at(ms, compensate = true) {
@@ -149,9 +156,37 @@ export class Sound {
       list.push(lfo);
     }
 
-    // the bounce on my side: the main timing cue
-    const tb = t0 + 0.72 * T;
+    // Timing cue: a steady 3-beat count-in that always sounds the same:
+    //   TOK (bounce on your side) . ti . PING!  -> swing on the PING.
+    const beat = Math.min(0.2, Math.max(0.11, 0.15 * T));
+    const tb = t1 - 2 * beat;
+    const near = this._panner(path(0.97));
     if (tb > now) this.tok(tb, this._panner(path(0.72)), { freq: 1050, gain: 1.6, decay: 0.09, noise: 0.45 }, list);
+    if (t1 - beat > now) this.note(t1 - beat, near, 1319, 0.35, 0.09, list);   // E6, soft
+    if (t1 > now - 0.02) this.note(Math.max(t1, now), near, 1760, 1.0, 0.35, list, true); // A6, bright: HIT NOW
+  }
+
+  // A clean bell-like note (the "hit now" cue). accent adds a sparkle on top.
+  note(when, dest, freq, gain, decay, list, accent = false) {
+    const ctx = this.ctx;
+    when = Math.max(when, ctx.currentTime);
+    const parts = accent ? [[1, 1], [2, 0.35], [3.01, 0.15]] : [[1, 1]];
+    for (const [mult, g0] of parts) {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = freq * mult;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.exponentialRampToValueAtTime(gain * g0, when + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + decay / mult);
+      o.connect(g); g.connect(dest);
+      o.start(when); o.stop(when + decay + 0.02);
+      list?.push(o);
+    }
+  }
+
+  // Sound test: a full ball to one side (x: -1 left, +1 right).
+  testBall(x, spin = 0) {
+    const now = performance.now() + this.latency;
+    this.playIncoming({ hit: now + 100, arrive: now + 1200, x, x0: 0, spin, sidespin: 0, strength: 0.5 });
   }
 
   stopIncoming() {

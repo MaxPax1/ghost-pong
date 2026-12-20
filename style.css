@@ -93,5 +93,11 @@ body.flash-bad { animation: fb 0.35s; }
 @keyframes fg { from { background: #1d5a34; } to { background: #0b0f14; } }
 @keyframes fb { from { background: #6a1d1d; } to { background: #0b0f14; } }
 
+.audio-warn {
+  position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 12px; right: 12px; min-width: 0;
+  background: #ff6b6b; color: #1a0303; z-index: 20; font-size: 16px;
+}
+.audio-warn.hidden { display: none; }
+.diag { text-align: left; font-size: 15px; line-height: 1.8; background: var(--panel); border-radius: 14px; padding: 12px 16px; min-width: 280px; }
 .kbd { position: fixed; bottom: 8px; left: 8px; right: 8px; font-size: 12px; color: var(--dim); text-align: center; z-index: 10; }
 .hidden { display: none; }
