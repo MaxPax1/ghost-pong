@@ -74,6 +74,22 @@ function shortSwing(sw) {
   return `${side} ${aim}${spin}  ${'▮'.repeat(p)}${'▯'.repeat(5 - p)}${sw.strength >= G.HARD ? ' 💥' : ''}`;
 }
 
+// How hard was this swing compared with MY usual swing? Everyone swings differently, so a
+// fixed level would always reward hard swingers. +1 clearly harder than usual, -1 clearly softer.
+const recentStr = (() => { try { return JSON.parse(localStorage.getItem('gp.str') || '[]').filter(Number.isFinite).slice(-20); } catch { return []; } })();
+function swingPower(st) {
+  if (!Number.isFinite(st)) return 0;
+  if (recentStr.length && !localStorage.getItem('gp.str')) recentStr.length = 0;   // recalibrated
+  const sorted = recentStr.slice().sort((a, b) => a - b);
+  const med = sorted.length >= 5 ? sorted[sorted.length >> 1] : 0.5;
+  recentStr.push(st); if (recentStr.length > 20) recentStr.shift();
+  localStorage.setItem('gp.str', JSON.stringify(recentStr.map((v) => Math.round(v * 100) / 100)));
+  if (sorted.length < 5) return st >= G.HARD ? 1 : 0;      // still learning this player's usual swing
+  if (st >= Math.min(0.95, Math.max(med * 1.3, med + 0.12))) return 1;
+  if (st <= Math.min(med * 0.65, med - 0.12)) return -1;
+  return 0;
+}
+
 // ---------- swing routing ----------
 function onSwing(sw) {
   if (current === 's-calib' && !motion.recorder) {
@@ -787,7 +803,8 @@ class Match {
         this.streak++;
         if (this.streak > this.best) { this.best = this.streak; localStorage.setItem('gp.best', String(this.best)); }
       }
-      const nb = G.nextBall(b, j.grade, sw.strength);
+      const power = swingPower(sw.strength);
+      const nb = G.nextBall(b, j.grade, power);
       const shot = G.makeShot(sw, { ...nb, grade: j.grade, dt: j.dt, tableF: this.tableF });
       this.launch(shot, this.pickTarget(sw), sw.t, b);
       return shot.smash ? 'smash' : shot.sitter ? 'popped' : j.grade;
@@ -802,8 +819,12 @@ class Match {
     if (shot.smash) return ['💥 SMASH!', `${who}+5 speed`, 'smash'];
     if (shot.sitter) return ['↥ POPPED UP', by === this.me ? 'not clean · they get a smash chance' : `${who}popped it up`, 'bad'];
     if (inc && inc.smash) return ['🛡 RETRIEVED!', '', 'good'];
-    if (shot.grade === 'perfect') return ['★ PERFECT', '+1 speed', 'good'];
-    return ['✓ GOOD', '', 'good'];
+    const d = inc ? shot.speed - (inc.sitter ? (inc.base || 1) : (inc.speed || 1)) : 0;
+    const pw = d > (shot.grade === 'perfect' ? 1 : 0) ? ' · 💪 hard' : d < (shot.grade === 'perfect' ? 1 : 0) ? ' · 🪶 soft' : '';
+    const ds = d > 0 ? `+${d} speed` : d < 0 ? `${d} speed` : '';
+    const small = (ds + pw).replace(/^ · /, '');
+    if (shot.grade === 'perfect') return ['★ PERFECT', small, 'good'];
+    return ['✓ GOOD', small, 'good'];
   }
 
   // I hit the ball towards player `to`. inc = the ball I returned (null on a serve).
@@ -1010,7 +1031,8 @@ class Match {
       hard = o.sitter && Math.random() < 0.85 / lvl;
     }
     const sw = this.botSwing(hard);
-    const nb = G.nextBall(o, gr, sw.strength);
+    const power = o.sitter ? (hard ? 1 : 0) : this.kind === 'train' ? 0 : (Math.random() < 0.2 ? 1 : Math.random() < 0.1 ? -1 : 0);
+    const nb = G.nextBall(o, gr, power);
     const shot = G.makeShot(sw, { ...nb, grade: gr, tableF: this.tableF });
     this.later(() => { if (this.ball === o) this.incomingShot(1, 0, shot, o.arrive); }, Math.max(0, o.arrive - performance.now() - 50));
   }

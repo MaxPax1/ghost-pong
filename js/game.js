@@ -38,15 +38,17 @@ export function grade(dt, hw) {
 
 // What the next ball looks like after hitting `inc` (null = a serve) with grade `gr`.
 // base = the rally speed (a sitter keeps the speed it interrupted).
-export function nextBall(inc, gr, strength = 0) {
+// power: how hard this swing was compared with the player's OWN usual swing:
+// +1 harder than usual (ball +1 faster), -1 softer (ball 1 slower), 0 normal.
+export function nextBall(inc, gr, power = 0) {
   if (!inc) return { speed: 1, base: 1 };
   const base = inc.sitter ? (inc.base || 1) : (inc.speed || 1);
   if (gr === 'scraped') return { speed: base, base, sitter: true };            // popped up
-  if (inc.sitter && strength >= HARD) {
+  if (inc.sitter && power > 0) {
     const sp = base + 5 + (gr === 'perfect' ? 1 : 0);
     return { speed: sp, base: sp, smash: true };
   }
-  const sp = base + (gr === 'perfect' ? 1 : 0);
+  const sp = Math.max(1, base + (gr === 'perfect' ? 1 : 0) + power);
   return { speed: sp, base: sp };
 }
 

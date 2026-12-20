@@ -176,6 +176,7 @@ export class Motion {
     const minAcc = Math.round(clamp(0.25 * Math.min(...all.map((f) => f.peakAcc)), 2.5, CAL_MAX_ACC) * 10) / 10;
     this.calib = { k, fh: side(fh, nF), bh: side(bh, nB), minRot, minAcc, v: 3 };
     localStorage.setItem('gp.calib', JSON.stringify(this.calib));
+    localStorage.removeItem('gp.str');   // swing strength is measured against calibration: relearn the usual swing
     return { ok: true };
   }
 
