@@ -90,16 +90,6 @@ input#join-code {
 .glow.right { right: 0; background: linear-gradient(270deg, rgba(255,122,26,0.85), rgba(255,122,26,0)); }
 body.flash-good { animation: fg 0.25s; }
 body.flash-bad { animation: fb 0.35s; }
-body.flash-smash { animation: fs 0.6s; }
-@keyframes fs { 0% { background: #fff1b8; } 30% { background: #b8860b; } 100% { background: #0b0f14; } }
-.glow.gold.left { background: linear-gradient(90deg, rgba(255,205,60,0.95), rgba(255,205,60,0)); }
-.glow.gold.right { background: linear-gradient(270deg, rgba(255,205,60,0.95), rgba(255,205,60,0)); }
-.glow.red.left { background: linear-gradient(90deg, rgba(255,60,60,0.9), rgba(255,60,60,0)); }
-.glow.red.right { background: linear-gradient(270deg, rgba(255,60,60,0.9), rgba(255,60,60,0)); }
-#status-big.smash { color: #ffd23f; text-shadow: 0 0 18px rgba(255,210,63,0.7); animation: pulse 0.3s ease-in-out infinite alternate; }
-#status-big.warn { color: #ffb36b; }
-.speedo { font-size: 15px; color: #b9c3cd; letter-spacing: 1px; min-height: 20px; }
-.speedo b { color: var(--accent); font-size: 18px; }
 @keyframes fg { from { background: #1d5a34; } to { background: #0b0f14; } }
 @keyframes fb { from { background: #6a1d1d; } to { background: #0b0f14; } }
 

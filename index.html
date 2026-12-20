@@ -59,12 +59,8 @@
     <button id="test-right">Ball right ▶</button>
   </div>
   <div class="row">
-    <button id="test-top" class="ghost">Topspin ↑</button>
-    <button id="test-back" class="ghost">Backspin ↓</button>
-  </div>
-  <div class="row">
-    <button id="test-sitter" class="ghost">Smash chance</button>
-    <button id="test-smash" class="ghost">Incoming smash</button>
+    <button id="test-top" class="ghost">Topspin</button>
+    <button id="test-back" class="ghost">Backspin</button>
   </div>
   <div id="diag" class="diag"></div>
   <button class="ghost back">Back</button>
@@ -77,9 +73,8 @@
     <p><b>The ball is a sound.</b> You hear the hit, then a whistle that rises as the ball comes closer. Then a steady countdown: <b>TOK</b> (bounce on your side) · <b>tok</b> · <b>tok</b> · <b>PING!</b> <b>Swing on the PING.</b> The game learns whether you tend to swing early or late and adjusts for you.</p>
     <p><b>Left or right?</b> With earbuds you hear the side. Without them, listen to the pitch: <b>high notes = right</b>, <b>low notes = left</b>, in-between = middle. Ball on your forehand side means forehand; backhand side, backhand. Middle: anything goes.</p>
     <p><b>Aim: point the tip.</b> As you hit, lean the <b>top of your phone</b> left or right, like pointing the paddle's tip. The ball goes exactly where you point. Straight up = middle.</p>
-    <p><b>Speed is everything.</b> Every ball has a speed. A <b>PERFECT</b> hit (right on the PING) makes it faster, and a perfect <b>hard</b> swing makes it much faster. <b>GOOD</b> keeps the speed. <b>SCRAPED</b> (barely on time) pops it up as a slow <b>sitter</b>. Speed keeps stacking for both players with no limit: the one who stays precise longest wins the rally.</p>
-    <p><b>Spin:</b> brush <b>upward</b> for topspin (a whirr that rises with a fast flutter), chop <b>downward</b> for backspin (a whirr that falls with a slow wobble). <b>Counter spin with the opposite spin</b>: answer topspin with a chop, backspin with a brush. If you don't, your return slows right down, maybe into a sitter.</p>
-    <p><b>Smash:</b> when a sitter comes your way you hear a <b>boing</b>, it floats in slowly, a <b>drum roll</b> builds up and the screen glows <b>gold: SMASH CHANCE</b>. Wind up and swing <b>HARD</b> on the big chord. A smash makes the ball rocket back. A soft swing just returns it normally.</p>
+    <p><b>Power.</b> A harder swing sends a faster ball. A really hard one is a <b>smash</b>.</p>
+    <p><b>Topspin:</b> brush <b>upward</b>. The ball arrives a bit <b>early</b> (rising whirr). <b>Backspin:</b> chop <b>downward</b>. It arrives a bit <b>late</b> (falling whoosh). With "Spin rules" on, the receiver must also tilt the phone right: forward vs topspin, back vs backspin.</p>
     <p><b>1 vs 1:</b> first to 11, win by 2. The serve switches every 2 points. Swing to serve.</p>
     <p><b>3–6 players:</b> sit around the table in the order shown; the next name sits on your <b>right</b>. Point the tip toward the person you want to send the ball to: far left, across, far right. Miss and you lose a life (3 each). The last player standing wins.</p>
   </div>
@@ -148,6 +143,8 @@
     <div class="seg" data-setting="hand"><button data-value="R">Right</button><button data-value="L">Left</button></div></div>
   <div class="setting"><div class="sl">Table length <span class="dim">(host decides)</span></div>
     <div class="seg" data-setting="table"><button data-value="short">Short</button><button data-value="normal">Normal</button><button data-value="long">Long</button></div></div>
+  <div class="setting"><div class="sl">Spin rules <span class="dim">(must tilt to return spin)</span></div>
+    <div class="seg" data-setting="spinRules"><button data-value="off">Off</button><button data-value="easy">Easy</button><button data-value="real">Real</button></div></div>
   <div class="setting"><div class="sl">Aim direction <span class="dim">(if left/right feel swapped)</span></div>
     <div class="seg" data-setting="flipAim"><button data-value="no">Normal</button><button data-value="yes">Flipped</button></div></div>
   <div class="setting"><div class="sl">Timing auto-correction</div>
@@ -162,7 +159,6 @@
 <!-- GAME -->
 <section id="s-game" class="screen">
   <div id="board" class="board"></div>
-  <div id="speedo" class="speedo"></div>
   <div class="center">
     <div id="status-big"></div>
     <div id="status-small"></div>

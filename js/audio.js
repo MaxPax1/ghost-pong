@@ -139,7 +139,7 @@ export class Sound {
     // opponent's hit, far away
     if (t0 > now - 0.15) this.tok(Math.max(t0, now), this._panner(path(0)), { freq: 2300, gain: 1.4, decay: 0.07, noise: 0.6 }, list);
 
-    // the flight: a moving sound source that follows the ball's path
+    // the flight: noise shaped by spin, moving through 3D space
     const p = this._panner(path(0));
     const start = Math.max(t0, now);
     this._pos(p, path(Math.max(0, (start - t0) / T)), start, false);
@@ -147,24 +147,52 @@ export class Sound {
       const u = i / 12, t = t0 + u * T;
       if (t > start) this._pos(p, path(u), t, true);
     }
+    const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const filt = ctx.createBiquadFilter();
+    const amp = ctx.createGain();
     const spin = b.spin || 0, aspin = Math.abs(spin);
-    // Count-in tempo: never faster than 0.2 s a beat, so the PING is always easy to anticipate.
-    const beat = Math.min(0.32, Math.max(0.2, 0.22 * T));
-    const duck = t1 - 3 * beat - 0.08;     // flight sounds get out of the way of the count-in
-
-    if (b.sitter) this._sitterFlight(start, t0, t1, p, list);
-    else if (b.smash) this._smashFlight(start, t1, p, list);
-    else {
-      // Spin = the same whirr, in opposite directions (rising vs falling, fast vs slow flutter).
-      if (Math.abs(spin) > 0.15) this._spinWhirr(Math.sign(spin), start, t0, t1, p, aspin, list, t0 > now - 0.15, duck);
-      else this._air(start, t1, p, 0.08, list);
-      this._whistle(start, t0, t1, p, list);
+    const level = 0.06 + 0.4 * aspin + 0.1 * (b.strength || 0);
+    if (spin > 0.15) {           // topspin: rising whirr
+      filt.type = 'bandpass'; filt.Q.value = 7;
+      filt.frequency.setValueAtTime(700, start); filt.frequency.exponentialRampToValueAtTime(2800, t1);
+    } else if (spin < -0.15) {   // backspin: falling whoosh
+      filt.type = 'bandpass'; filt.Q.value = 7;
+      filt.frequency.setValueAtTime(2800, start); filt.frequency.exponentialRampToValueAtTime(600, t1);
+    } else {                     // flat: soft air
+      filt.type = 'lowpass'; filt.Q.value = 0.7;
+      filt.frequency.setValueAtTime(700, start); filt.frequency.linearRampToValueAtTime(1600, t1);
+    }
+    amp.gain.setValueAtTime(0.0001, start);
+    amp.gain.linearRampToValueAtTime(level * 0.35, start + 0.15 * T);
+    amp.gain.linearRampToValueAtTime(level, t1 - 0.02);
+    amp.gain.linearRampToValueAtTime(0.0001, t1 + 0.08);
+    src.connect(filt); filt.connect(amp); amp.connect(p);
+    src.start(start, Math.random()); src.stop(t1 + 0.12);
+    list.push(src);
+    if (aspin > 0.15) {          // spin flutter (amplitude modulation)
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 14 + 28 * aspin;
+      const lg = ctx.createGain(); lg.gain.value = level * 0.6;
+      lfo.connect(lg); lg.connect(amp.gain);
+      lfo.start(start); lfo.stop(t1 + 0.12);
+      list.push(lfo);
     }
 
-    // Countdown at a steady tempo:  TOK … tok … tok … PING!   -> swing on the PING.
-    // It speeds up with the ball. The first TOK is the bounce on your side.
+    // Rising whistle: a steady glide upward that peaks exactly at the hit moment.
+    const wh = ctx.createOscillator(); wh.type = 'sine';
+    const wg = ctx.createGain();
+    wh.frequency.setValueAtTime(260 * Math.pow(1200 / 260, Math.max(0, (start - t0) / T)), start);
+    wh.frequency.exponentialRampToValueAtTime(1200, t1);
+    wg.gain.setValueAtTime(0.0001, start);
+    wg.gain.exponentialRampToValueAtTime(0.12, t1 - 0.01);
+    wg.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.04);
+    wh.connect(wg); wg.connect(p);
+    wh.start(start); wh.stop(t1 + 0.06);
+    list.push(wh);
+
+    // Countdown at ONE fixed tempo, whatever the speed:  TOK … tok … tok … PING!  -> swing on the PING.
+    // Speed only shortens the quiet flight before it. Notes rise; their pitch also tells the side.
+    const beat = 0.3;   // = BEAT in game.js
     const near = this._panner(path(0.97));
-    if (b.sitter) { this._smashChance(t1, beat, path, near, list); return; }
     const notes = Sound.cueNotes(b.x);
     for (let k = 3; k >= 1; k--) {
       const t = t1 - k * beat;
@@ -173,130 +201,6 @@ export class Sound {
       this.note(t, near, notes[3 - k], 0.3 + 0.1 * (3 - k), 0.08, list);
     }
     if (t1 > now - 0.02) this.note(Math.max(t1, now), near, notes[3], 1.0, 0.4, list, true); // bright: HIT NOW
-  }
-
-  // ---- building blocks for the flight sounds ----
-  _src(list) { const s = this.ctx.createBufferSource(); s.buffer = this.noise; s.loop = true; list.push(s); return s; }
-  _osc(type, list) { const o = this.ctx.createOscillator(); o.type = type; list.push(o); return o; }
-
-  _air(start, t1, dest, level, list) {
-    const ctx = this.ctx;
-    const src = this._src(list);
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.7;
-    f.frequency.setValueAtTime(700, start); f.frequency.linearRampToValueAtTime(1600, t1);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, start); g.gain.linearRampToValueAtTime(level, t1 - 0.02); g.gain.linearRampToValueAtTime(0.0001, t1 + 0.06);
-    src.connect(f); f.connect(g); g.connect(dest);
-    src.start(start, Math.random()); src.stop(t1 + 0.1);
-  }
-
-  // Smooth rising whistle that peaks exactly at the hit moment.
-  _whistle(start, t0, t1, dest, list) {
-    const ctx = this.ctx, T = t1 - t0;
-    const wh = this._osc('sine', list);
-    const wg = ctx.createGain();
-    wh.frequency.setValueAtTime(260 * Math.pow(1200 / 260, Math.max(0, (start - t0) / T)), start);
-    wh.frequency.exponentialRampToValueAtTime(1200, t1);
-    wg.gain.setValueAtTime(0.0001, start);
-    wg.gain.exponentialRampToValueAtTime(0.1, t1 - 0.01);
-    wg.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.04);
-    wh.connect(wg); wg.connect(dest);
-    wh.start(start); wh.stop(t1 + 0.06);
-  }
-
-  // SPIN WHIRR: filtered air with a flutter, the same family for both spins, but in
-  // opposite directions so they're easy to tell apart:
-  //   topspin  (dir +1): sweeps UP 500→4000 Hz, fast tight flutter ("brrrr↑"), quick flick up at the hit
-  //   backspin (dir -1): sweeps DOWN 4000→400 Hz, slow deep wobble ("wub-wub↓"), quick flick down at the hit
-  // More spin = louder and stronger flutter.
-  _spinWhirr(dir, start, t0, t1, dest, amt, list, signature, duck = t1) {
-    const ctx = this.ctx;
-    const up = dir > 0;
-    const level = 0.16 + 0.3 * amt;
-    const lo = up ? 500 : 400, hi = up ? 4000 : 4000;
-    if (signature) {                       // flick in the spin's direction
-      const s = this._src(list), sf = ctx.createBiquadFilter(), sg = ctx.createGain();
-      sf.type = 'bandpass'; sf.Q.value = 6;
-      sf.frequency.setValueAtTime(up ? 600 : 5000, start);
-      sf.frequency.exponentialRampToValueAtTime(up ? 5000 : 500, start + 0.16);
-      sg.gain.setValueAtTime(0.0001, start); sg.gain.exponentialRampToValueAtTime(0.6, start + 0.01); sg.gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
-      s.connect(sf); sf.connect(sg); sg.connect(dest); s.start(start, Math.random()); s.stop(start + 0.22);
-    }
-    const src = this._src(list), f = ctx.createBiquadFilter(), amp = ctx.createGain();
-    f.type = 'bandpass'; f.Q.value = 7;
-    f.frequency.setValueAtTime(up ? lo : hi, start);
-    f.frequency.exponentialRampToValueAtTime(up ? hi : lo, t1);
-    amp.gain.setValueAtTime(0.0001, start);
-    amp.gain.linearRampToValueAtTime(level * 0.45, start + 0.15);
-    if (duck > start + 0.2) {
-      // full whirr through the flight, then it sinks under the count-in so it can't sound like beats
-      amp.gain.linearRampToValueAtTime(level, duck);
-      amp.gain.linearRampToValueAtTime(level * 0.3, duck + 0.1);
-      amp.gain.linearRampToValueAtTime(level * 0.3, t1 - 0.02);
-    } else amp.gain.linearRampToValueAtTime(level * 0.3, t1 - 0.02);
-    amp.gain.linearRampToValueAtTime(0.0001, t1 + 0.06);
-    const lfo = this._osc('sine', list), lg = ctx.createGain();
-    if (up) { lfo.frequency.setValueAtTime(28 + 20 * amt, start); lfo.frequency.linearRampToValueAtTime(40 + 25 * amt, t1); }
-    else { lfo.frequency.setValueAtTime(16 + 4 * amt, start); lfo.frequency.linearRampToValueAtTime(12, t1); }  // a warble, not a pulse you could count
-    lg.gain.value = level * 0.6;           // deep flutter: clearly audible
-    lfo.connect(lg); lg.connect(amp.gain);
-    src.connect(f); f.connect(amp); amp.connect(dest);
-    src.start(start, Math.random()); src.stop(t1 + 0.1);
-    lfo.start(start); lfo.stop(t1 + 0.1);
-  }
-
-  // SITTER: the ball pops up and floats lazily: cartoon "boing" + slow wavering hum.
-  _sitterFlight(start, t0, t1, dest, list) {
-    const ctx = this.ctx;
-    const b = this._osc('sine', list), bg = ctx.createGain();
-    b.frequency.setValueAtTime(300, start); b.frequency.exponentialRampToValueAtTime(900, start + 0.25);
-    const vib = this._osc('sine', list), vg = ctx.createGain(); vib.frequency.value = 9; vg.gain.value = 40;
-    vib.connect(vg); vg.connect(b.frequency);
-    bg.gain.setValueAtTime(0.0001, start); bg.gain.exponentialRampToValueAtTime(0.4, start + 0.02); bg.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
-    b.connect(bg); bg.connect(dest); b.start(start); b.stop(start + 0.5); vib.start(start); vib.stop(start + 0.5);
-    const h = this._osc('triangle', list), hg = ctx.createGain();
-    h.frequency.setValueAtTime(380, start); h.frequency.linearRampToValueAtTime(620, t1);
-    const v2 = this._osc('sine', list), v2g = ctx.createGain(); v2.frequency.value = 3; v2g.gain.value = 25;
-    v2.connect(v2g); v2g.connect(h.frequency);
-    hg.gain.setValueAtTime(0.0001, start + 0.3); hg.gain.linearRampToValueAtTime(0.07, t1 - 0.4); hg.gain.linearRampToValueAtTime(0.0001, t1);
-    h.connect(hg); hg.connect(dest); h.start(start); h.stop(t1 + 0.05); v2.start(start); v2.stop(t1 + 0.05);
-  }
-
-  // SITTER countdown: drum roll + rising whoosh into a big golden chord. Swing HARD on the chord.
-  _smashChance(t1, beat, path, near, list) {
-    const ctx = this.ctx, now = ctx.currentTime;
-    // (no separate first tok: straight into the rise)
-    // accelerating drum roll
-    let t = t1 - 1.1, gap = 0.16;
-    while (t < t1 - 0.04) {
-      if (t > now) this.tok(t, near, { freq: 700, gain: 0.25 + 0.6 * (1 - (t1 - t) / 1.1), decay: 0.05, noise: 0.9 }, list);
-      t += gap; gap = Math.max(0.035, gap * 0.8);
-    }
-    // rising whoosh
-    const rs = Math.max(now, t1 - 1.2);
-    const src = this._src(list), f = ctx.createBiquadFilter(), g = ctx.createGain();
-    f.type = 'bandpass'; f.Q.value = 2;
-    f.frequency.setValueAtTime(400, rs); f.frequency.exponentialRampToValueAtTime(6000, t1);
-    g.gain.setValueAtTime(0.0001, rs); g.gain.exponentialRampToValueAtTime(0.35, t1 - 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.05);
-    src.connect(f); f.connect(g); g.connect(near); src.start(rs, Math.random()); src.stop(t1 + 0.08);
-    // the golden chord: SMASH NOW
-    const ct = Math.max(t1, now);
-    [523, 659, 784, 1047].forEach((fr, i) => this.note(ct, near, fr, i === 3 ? 0.5 : 0.45, 0.6, list, i === 3));
-  }
-
-  // INCOMING SMASH: a roaring jet: low rumble + fast rising noise. Danger.
-  _smashFlight(start, t1, dest, list) {
-    const ctx = this.ctx;
-    const r = this._osc('sawtooth', list), rf = ctx.createBiquadFilter(), rg = ctx.createGain();
-    r.frequency.setValueAtTime(55, start); r.frequency.exponentialRampToValueAtTime(110, t1);
-    rf.type = 'lowpass'; rf.frequency.value = 400;
-    rg.gain.setValueAtTime(0.0001, start); rg.gain.exponentialRampToValueAtTime(0.35, t1 - 0.02); rg.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.05);
-    r.connect(rf); rf.connect(rg); rg.connect(dest); r.start(start); r.stop(t1 + 0.08);
-    const src = this._src(list), f = ctx.createBiquadFilter(), g = ctx.createGain();
-    f.type = 'bandpass'; f.Q.value = 3;
-    f.frequency.setValueAtTime(300, start); f.frequency.exponentialRampToValueAtTime(4000, t1);
-    g.gain.setValueAtTime(0.0001, start); g.gain.exponentialRampToValueAtTime(0.3, t1 - 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.05);
-    src.connect(f); f.connect(g); g.connect(dest); src.start(start, Math.random()); src.stop(t1 + 0.08);
   }
 
   // Someone else's rally (group mode): a quiet distant hit from their direction.
@@ -322,10 +226,9 @@ export class Sound {
   }
 
   // Sound test: a full ball to one side (x: -1 left, +1 right).
-  testBall(x, spin = 0, extra = {}) {
+  testBall(x, spin = 0) {
     const now = performance.now() + this.latency;
-    const flight = extra.sitter ? 3300 : extra.smash ? 1000 : 2100;
-    this.playIncoming({ hit: now + 100, arrive: now + 100 + flight, x, x0: 0, spin, sidespin: 0, strength: 0.5, ...extra });
+    this.playIncoming({ hit: now + 100, arrive: now + 2700, x, x0: 0, spin, sidespin: 0, strength: 0.5 });
   }
 
   stopIncoming() {
@@ -356,34 +259,18 @@ export class Sound {
 
   // My own paddle hit: right here.
   myHit(shot) {
-    if (shot.smash) { this.smashHit(); return; }
     const ctx = this.ctx, t = ctx.currentTime;
     this.tok(t, this.master, { freq: 1700 + 900 * shot.strength, gain: 1.3, decay: 0.07, noise: 0.7 });
-    if (Math.abs(shot.spin) > 0.15) {  // my spin: the same flick up / down my opponent hears
-      const up = shot.spin > 0;
+    if (Math.abs(shot.spin) > 0.15) {
       const n = ctx.createBufferSource(); n.buffer = this.noise;
-      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6;
-      f.frequency.setValueAtTime(up ? 600 : 5000, t); f.frequency.exponentialRampToValueAtTime(up ? 5000 : 500, t + 0.16);
-      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-      n.connect(f); f.connect(g); g.connect(this.master); n.start(t, Math.random()); n.stop(t + 0.22);
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 3;
+      f.frequency.setValueAtTime(shot.spin > 0 ? 1500 : 5000, t);
+      f.frequency.exponentialRampToValueAtTime(shot.spin > 0 ? 5000 : 1200, t + 0.12);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      n.connect(f); f.connect(g); g.connect(this.master); n.start(t); n.stop(t + 0.15);
     }
-    if (shot.grade === 'perfect') this._tone(1568, 1568, 0.12, 0.18, 'sine', 0.02);   // tiny "nice" sparkle
+    if (shot.smash) this._tone(120, 60, 0.15, 0.9, 'sine');
   }
-
-  // THE SMASH: crack + bass boom + rising victory stinger. (Kept within normal game volume.)
-  smashHit() {
-    const ctx = this.ctx, t = ctx.currentTime;
-    const n = ctx.createBufferSource(); n.buffer = this.noise;
-    const nf = ctx.createBiquadFilter(); nf.type = 'highpass'; nf.frequency.value = 1500;
-    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.9, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-    n.connect(nf); nf.connect(ng); ng.connect(this.master); n.start(t); n.stop(t + 0.14);
-    this._tone(150, 38, 0.5, 1.0, 'sine');                                     // boom
-    this.tok(t, this.master, { freq: 2600, gain: 1.2, decay: 0.08, noise: 1 }); // crack
-    [[523, 0.08], [659, 0.14], [784, 0.2], [1047, 0.26]].forEach(([f, d]) => this._tone(f, f, 0.5, 0.22, 'triangle', d));
-  }
-
-  // Returned a smash: a short "whoa" stinger.
-  retrieved() { this._tone(392, 784, 0.25, 0.35, 'triangle'); this._tone(784, 784, 0.3, 0.25, 'sine', 0.2); }
 
   whiff() {
     const ctx = this.ctx, t = ctx.currentTime;

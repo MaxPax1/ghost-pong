@@ -9,10 +9,10 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- settings & learned timing ----------
-const DEFAULTS = { difficulty: 'easy', hand: 'R', table: 'normal', flipAim: 'no', visual: 'on', bot: 'normal', name: '' };
+const DEFAULTS = { difficulty: 'easy', hand: 'R', table: 'normal', spinRules: 'off', flipAim: 'no', visual: 'on', bot: 'normal', name: '' };
 let settings = { ...DEFAULTS };
 try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('gp.settings') || '{}') }; } catch { /* defaults */ }
-delete settings.strict; delete settings.latency; delete settings.spinRules;
+delete settings.strict; delete settings.latency;
 const saveSettings = () => localStorage.setItem('gp.settings', JSON.stringify(settings));
 
 let timing = { offset: 0, hist: [] };
@@ -42,16 +42,9 @@ function show(id) {
 }
 
 function flash(kind) {
-  document.body.classList.remove('flash-good', 'flash-bad', 'flash-smash');
+  document.body.classList.remove('flash-good', 'flash-bad');
   void document.body.offsetWidth;
-  document.body.classList.add(kind === 'good' ? 'flash-good' : kind === 'smash' ? 'flash-smash' : 'flash-bad');
-}
-
-function glowColor(c) {
-  for (const el of [$('#glow-left'), $('#glow-right')]) {
-    el.classList.toggle('gold', c === 'gold');
-    el.classList.toggle('red', c === 'red');
-  }
+  document.body.classList.add(kind === 'good' ? 'flash-good' : 'flash-bad');
 }
 
 function glow(x, amount) {
@@ -181,8 +174,6 @@ $('#test-left').onclick = () => sound.testBall(-1);
 $('#test-right').onclick = () => sound.testBall(1);
 $('#test-top').onclick = () => sound.testBall(0, 0.8);
 $('#test-back').onclick = () => sound.testBall(0, -0.8);
-$('#test-sitter').onclick = () => sound.testBall(0, 0, { sitter: true });
-$('#test-smash').onclick = () => sound.testBall(0, 0, { smash: true });
 let lastCount = 0;
 setInterval(() => {
   const c = motion.count || 0, rate = c - lastCount; lastCount = c;
@@ -382,7 +373,7 @@ async function hostLobby() {
 }
 $('#btn-host-start').onclick = () => {
   if (!lobby || lobby.players.length < 2) return;
-  const msg = { type: 'start', players: lobby.players, table: settings.table, difficulty: settings.difficulty };
+  const msg = { type: 'start', players: lobby.players, table: settings.table, difficulty: settings.difficulty, spinRules: settings.spinRules };
   net.broadcast(msg);
   startNet(msg);
 };
@@ -429,7 +420,7 @@ function startNet(m) {
   match?.destroy();
   const meIdx = m.players.findIndex((p) => p.pid === net.myId);
   if (meIdx < 0) { $('#join-status').textContent = 'The game started without you. Join again for the next one.'; return; }
-  match = new Match({ kind: 'net', players: m.players, meIdx, cfg: { table: m.table, difficulty: m.difficulty } });
+  match = new Match({ kind: 'net', players: m.players, meIdx, cfg: { table: m.table, difficulty: m.difficulty, spinRules: m.spinRules } });
   show('s-game');
 }
 function leave() {
@@ -455,14 +446,13 @@ class Match {
     this.players = players;
     this.n = players.length;
     this.me = meIdx;
-    this.cfg = { table: cfg.table || 'normal', difficulty: cfg.difficulty || 'easy' };
+    this.cfg = { table: cfg.table || 'normal', difficulty: cfg.difficulty || 'easy', spinRules: cfg.spinRules || 'off' };
     this.group = this.n >= 3;
     this.tableF = G.TABLE_F[this.cfg.table] || 1;
     sound.distance = 3.5 * this.tableF;
     sound.latency = 0;
     this.timers = [];
     this.best = Number(localStorage.getItem('gp.best') || 0);
-    try { this.rec = { rally: 0, speed: 0, ...JSON.parse(localStorage.getItem('gp.records') || '{}') }; } catch { this.rec = { rally: 0, speed: 0 }; }
     this.tick = setInterval(() => this.update(), 25);
     this.reset();
   }
@@ -476,7 +466,6 @@ class Match {
     this.groupServer = 0;
     this.streak = 0;
     this.ball = null;
-    this.topSpeed = 0; this.longest = 0;
     $('#over').classList.add('hidden');
     $('#readout').textContent = '';
     if (this.group) this.status('GET IN POSITION', seatingText(this.players));
@@ -501,29 +490,9 @@ class Match {
     $('#status-small').textContent = small;
   }
 
-  // Live speed + rally length, and personal records.
-  renderSpeed() {
-    const b = this.ball;
-    const sp = b ? b.speed : null;
-    $('#speedo').innerHTML = this.rally || b
-      ? `SPEED <b>${sp == null ? '–' : G.speedText(sp)}</b> · RALLY <b>${this.rally}</b>`
-      : `RECORDS: rally <b>${this.rec.rally}</b> · speed <b>${this.rec.speed}</b>`;
-  }
-
-  // Track rally/speed records after every successful hit.
-  noteHit(speed) {
-    this.topSpeed = Math.max(this.topSpeed, speed);
-    this.longest = Math.max(this.longest, this.rally);
-    let changed = false;
-    if (this.rally > this.rec.rally) { this.rec.rally = this.rally; changed = true; }
-    if (speed > this.rec.speed) { this.rec.speed = Math.round(speed); changed = true; }
-    if (changed) localStorage.setItem('gp.records', JSON.stringify(this.rec));
-  }
-
   render() {
     const board = $('#board');
     const srv = this.phase === 'over' ? -1 : this.server;
-    this.renderSpeed();
     if (this.kind === 'train') {
       board.className = 'board two';
       board.innerHTML = `<div class="p me"><div class="lbl">STREAK</div><div class="num">${this.streak}</div></div>`
@@ -574,14 +543,14 @@ class Match {
     if (this.phase === 'serve' && this.server === this.me) {
       const to = this.pickTarget(sw);
       if (to == null) return;
-      this.launch(G.nextShot(sw, null, 'good', { tableF: this.tableF, serve: true, difficulty: this.cfg.difficulty }), to, sw.t, null);
+      this.launch(G.makeShot(sw, { speed: 1, tableF: this.tableF, serve: true }), to, sw.t, { big: 'SERVED', small: 'speed 1' });
       return;
     }
     const b = this.ball;
     if (this.phase === 'rally' && b && b.to === this.me && !b.done) {
       const hw = G.halfWindow(b, this.cfg.difficulty);
       if (sw.t < b.arrive + timing.offset - hw - 450) return;   // a warm-up swing, ignore
-      const j = G.judge(b, sw, { hand: settings.hand, difficulty: this.cfg.difficulty, offset: timing.offset });
+      const j = G.judge(b, sw, { hand: settings.hand, spinRules: this.cfg.spinRules, difficulty: this.cfg.difficulty, offset: timing.offset });
       learnTiming(sw.t - b.arrive);
       b.done = true;
       if (!j.ok) {
@@ -594,14 +563,16 @@ class Match {
         this.streak++;
         if (this.streak > this.best) { this.best = this.streak; localStorage.setItem('gp.best', String(this.best)); }
       }
-      const shot = G.nextShot(sw, b, j.grade, { tableF: this.tableF, difficulty: this.cfg.difficulty });
-      this.noteHit(shot.speed);
-      this.launch(shot, this.pickTarget(sw), sw.t, b);
+      const speed = G.nextSpeed(b.speed || 1, j.grade, sw.strength);
+      const shot = G.makeShot(sw, { speed, tableF: this.tableF });
+      const t = G.gradeText(j.grade, speed);
+      if (shot.smash) t.big = 'SMASH! ' + t.big;
+      this.launch(shot, this.pickTarget(sw), sw.t, t);
     }
   }
 
-  // I hit the ball towards player `to`. inc = the ball I returned (null on a serve).
-  launch(shot, to, tLocal, inc) {
+  // I hit the ball towards player `to`.
+  launch(shot, to, tLocal, txt) {
     this.phase = 'rally';
     const now = performance.now();
     const hit = Number.isFinite(tLocal) ? Math.min(now, Math.max(tLocal, now - 60)) : now;
@@ -609,11 +580,9 @@ class Match {
     if (this.group) out.outPan = G.sideFrom(this.me, to, this.n);
     // sound must never be able to stop the ball from flying
     try { sound.stopIncoming(); sound.myHit(shot); sound.playOutgoing(out); } catch (e) { console.warn('sound', e); }
-    haptic(); flash(shot.smash ? 'smash' : 'good');
+    haptic(); flash('good');
     this.ball = { ...shot, from: this.me, to, hit, arrive: hit + shot.flight, done: false };
-    let t = G.shotText(shot, inc || shot);
-    if (inc && inc.smash && !shot.smash) { sound.retrieved(); t = { big: 'RETRIEVED!', small: t.small, cls: 'good' }; }
-    this.status(t.big, this.group ? `→ ${this.name(to)} · ${t.small}` : t.small, t.cls);
+    this.status(txt.big, this.group ? `→ ${this.name(to)} · ${txt.small}` : txt.small, 'good');
     this.render();
     if (this.kind === 'net') {
       net.broadcast({ type: 'shot', to: this.players[to].pid, shot, hit: net.toShared(hit), rally: this.rally });
@@ -630,13 +599,8 @@ class Match {
     this.render();
     if (to === this.me) {
       try { sound.playIncoming(ball); } catch (e) { console.warn('sound', e); }
-      const who = this.group ? `from ${this.name(from)} · ` : '';
-      this.later(() => {
-        if (this.ball !== ball || ball.done) return;
-        if (ball.sitter) { this.status('SMASH CHANCE!', `${who}wind up… swing HARD on the chord`, 'smash'); haptic(); }
-        else if (ball.smash) this.status('INCOMING SMASH!', `${who}hold on!`, 'bad');
-        else this.status('●', `${who}speed ${G.speedText(ball.speed)}`, 'incoming');
-      }, Math.max(0, hitLocal - performance.now()));
+      this.later(() => { if (this.ball === ball && !ball.done) this.status('●', `${this.group ? `from ${this.name(from)} · ` : ''}speed ${ball.speed || 1}`, 'incoming'); },
+        Math.max(0, hitLocal - performance.now()));
     } else {
       sound.stopIncoming();
       sound.spectateHit(G.sideFrom(this.me, from, this.n));
@@ -648,10 +612,7 @@ class Match {
     const b = this.ball;
     if (b && !b.done && b.to === this.me) {
       const now = performance.now();
-      const u = clamp((now - b.hit) / (b.arrive - b.hit), 0, 1) ** 2;
-      glowColor(b.sitter ? 'gold' : b.smash ? 'red' : '');
-      if (b.sitter) glow(0, 0.4 + 0.6 * u);            // smash chance: both edges glow gold
-      else if (settings.visual === 'on') glow(b.x, u);
+      if (settings.visual === 'on') glow(b.x, clamp((now - b.hit) / (b.arrive - b.hit), 0, 1) ** 2);
       else glow(0, 0);
       // grace period: the swing is only analysed after it finishes
       if (now > b.arrive + timing.offset + G.halfWindow(b, this.cfg.difficulty) + 350) {
@@ -717,48 +678,46 @@ class Match {
   }
 
   // ---- bot / coach (player 1 in local games) ----
-  // A swing for the bot/coach. inc = the ball it is returning (null on a serve).
-  botSwing(inc, { hard = false } = {}) {
+  botSwing() {
     const train = this.kind === 'train';
-    const skill = train ? 0.5 : ({ easy: 0.6, normal: 0.8, hard: 1 }[settings.bot] || 0.8);
+    const lvl = train ? 0.6 : ({ easy: 0.7, normal: 1, hard: 1.3 }[settings.bot] || 1);
+    const r = Math.random();
     let spin = 0;
-    if (inc && Math.abs(inc.spin || 0) > 0.3 && Math.random() < 0.55 + 0.35 * skill) {
-      spin = -Math.sign(inc.spin) * (0.4 + Math.random() * 0.4);         // counters your spin
-    } else if (Math.random() < (train ? 0.3 : 0.45)) {
-      spin = (Math.random() < 0.5 ? 1 : -1) * (0.35 + Math.random() * 0.5); // puts its own spin on
-    }
+    if (!train || Math.random() < 0.25) spin = r < 0.4 ? 0 : r < 0.7 ? 0.3 + Math.random() * 0.6 : -(0.3 + Math.random() * 0.6);
     const a = Math.random();
-    return { strength: hard ? 0.8 : 0.4, spin, sidespin: 0, aim: a < 0.4 ? -0.8 : a < 0.8 ? 0.8 : 0 };
+    return {
+      strength: train ? 0.2 + Math.random() * 0.2 : Math.random() < 0.12 * lvl ? 0.85 : 0.3 + Math.random() * 0.3,
+      spin: spin * Math.min(1, lvl),
+      sidespin: !train && Math.random() < 0.15 * lvl ? (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.5) : 0,
+      aim: a < 0.4 ? -0.8 : a < 0.8 ? 0.8 : 0,
+    };
   }
 
   botRespond(o) {
-    let gr;
-    let hard = false;
-    if (this.kind === 'train') {
-      // The coach never misses and keeps your speed, but now and then sets up a sitter so you can practise smashing.
-      gr = Math.random() < 0.2 ? 'scraped' : 'good';
-    } else {
-      const lvl = { easy: 1.4, normal: 1, hard: 0.7 }[settings.bot] || 1;
-      const missP = clamp((0.02 + 0.03 * Math.max(0, o.speed - 2) + (o.smash ? 0.35 : 0)) * lvl, 0, 0.9);
+    if (this.kind !== 'train') {
+      const lvl = { easy: 1.5, normal: 1, hard: 0.6 }[settings.bot] || 1;
+      const sp = o.speed || 1;
+      const missP = clamp((0.03 + 0.03 * (sp - 1) + (o.smash ? 0.08 : 0)) * lvl, 0, 0.8);
       if (Math.random() < missP) {
-        const why = o.smash ? 'Your smash was too much' : o.speed >= 8 ? `Bot cracked at speed ${G.speedText(o.speed)}` : 'Bot missed';
+        const why = sp >= 6 ? `Bot cracked at speed ${sp}` : o.smash ? 'Bot missed your smash' : 'Bot missed';
         this.later(() => { if (this.ball === o) this.applyLost(1, why); }, o.flight + 250);
         return;
       }
-      const r = Math.random();
-      const pPerfect = clamp(0.45 / lvl - 0.02 * o.speed, 0.1, 0.7);
-      const pScraped = clamp(0.1 * lvl + 0.012 * o.speed, 0.05, 0.4);
-      gr = r < pPerfect ? 'perfect' : r < pPerfect + pScraped ? 'scraped' : 'good';
-      hard = o.sitter ? Math.random() < 0.85 / lvl : Math.random() < 0.3;
     }
-    const shot = G.nextShot(this.botSwing(o, { hard }), o, gr, { tableF: this.tableF, difficulty: this.cfg.difficulty });
+    const sw = this.botSwing();
+    let gr = 'good';
+    if (this.kind !== 'train') {
+      const lvl = { easy: 1.5, normal: 1, hard: 0.6 }[settings.bot] || 1;
+      const r = Math.random();
+      gr = r < clamp(0.35 / lvl, 0.15, 0.6) ? 'perfect' : r < 0.8 ? 'good' : 'scraped';
+    }
+    const shot = G.makeShot(sw, { speed: G.nextSpeed(o.speed || 1, gr, sw.strength), tableF: this.tableF });
     this.later(() => { if (this.ball === o) this.incomingShot(1, 0, shot, o.arrive); }, Math.max(0, o.arrive - performance.now() - 50));
   }
 
   botServe() {
     if (this.phase !== 'serve' || this.server !== 1) return;
-    const shot = G.nextShot(this.botSwing(null), null, 'good', { tableF: this.tableF, serve: true, difficulty: this.cfg.difficulty });
-    this.incomingShot(1, 0, shot, performance.now() + 200);
+    this.incomingShot(1, 0, G.makeShot(this.botSwing(), { speed: 1, tableF: this.tableF, serve: true }), performance.now() + 200);
   }
 
   // ---- network ----
