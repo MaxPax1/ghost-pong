@@ -165,10 +165,6 @@ function joinInvite() {
 const needsCalibration = () => false;   // calibration is optional: the phone learns your strokes while you play
 
 function updateMenuNote() {
-  const vet = localStorage.getItem('gp.tutDone') === '1';   // new players: How to play first and orange
-  $('#home-btns').classList.toggle('veteran', vet);
-  $('#btn-howto').classList.toggle('primary', !vet);
-  $('#btn-host').classList.toggle('primary', vet);
   $('#menu-note').textContent = !motion.hasSensor ? 'No motion sensor found: keyboard mode (see the bottom of the screen).'
     : motion.side.learning ? '✓ Ready · your first ~10 hits teach the phone your forehand & backhand' : '✓ Ready';
 }
