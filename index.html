@@ -33,6 +33,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
 <section id="s-start" class="screen active">
   <img class="logo-mark" src="img/logo-mark.png" alt="" width="221" height="161">
   <div class="logo">GHOST<span>PONG</span></div>
+  <p id="invite-note" class="note hidden"></p>
   <p id="inapp-warn" class="err hidden">⚠ You opened this inside another app. Tap ••• / the share icon and choose <b>Open in Safari</b>, or sound and motion may not work.</p>
   <button id="btn-start" class="big">Tap to start</button>
   <p id="start-err" class="err"></p>
@@ -41,24 +42,15 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
 
 <!-- MENU -->
 <section id="s-menu" class="screen">
+  <button id="btn-settings" class="ghost gear" aria-label="Settings">⚙</button>
+  <img class="logo-mark sm" src="img/logo-mark.png" alt="" width="150" height="109">
   <div class="logo small">GHOST<span>PONG</span></div>
-  <div class="row">
-    <button id="btn-training" class="big">Training</button>
-    <button id="btn-practice" class="big">vs Bot</button>
+  <div id="home-btns" class="home-btns">
+    <button id="btn-howto" class="home">How to play<small>1-minute coach, with sound</small></button>
+    <button id="btn-host" class="home">Play with friends<small>2–6 phones, same room</small></button>
+    <button id="btn-practice" class="home">Practice vs bot</button>
   </div>
-  <div class="row">
-    <button id="btn-host">Host a game</button>
-    <button id="btn-join">Join a game</button>
-  </div>
-  <div class="row">
-    <button id="btn-calib" class="ghost">🎯 Calibrate</button>
-    <button id="btn-test" class="ghost">🔊 Sound test</button>
-  </div>
-  <div class="row">
-    <button id="btn-settings" class="ghost">⚙ Settings</button>
-    <button id="btn-howto" class="ghost">? How to play</button>
-  </div>
-  <p id="menu-note" class="note"></p>
+  <p id="menu-note" class="note dim"></p>
 </section>
 
 <!-- SOUND & SENSOR TEST -->
@@ -112,15 +104,17 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
 
 <!-- HOST -->
 <section id="s-host" class="screen scroll">
-  <h2>Host a game</h2>
+  <h2>Play with friends</h2>
   <input id="host-name" class="name" maxlength="12" placeholder="Your name" autocomplete="off" autocorrect="off" spellcheck="false">
   <div class="code" id="host-code">····</div>
+  <button id="btn-invite" class="big">Send invite link</button>
+  <p class="note dim">Friends tap the link, or press "Join with a code" and type the 4 letters.</p>
   <p id="host-status" class="note">Creating room…</p>
   <div id="host-players" class="players"></div>
   <p id="host-seat" class="note"></p>
-  <button id="btn-host-start" class="big" disabled>Start game</button>
-  <p class="note dim">2 players: classic to 11. 3–6 players: aim at who you want, 3 lives each.</p>
-  <button class="ghost back">Cancel</button>
+  <button id="btn-host-start" disabled>Start game</button>
+  <button id="btn-join" class="ghost">Join with a code</button>
+  <button class="ghost back">Back</button>
 </section>
 
 <!-- JOIN -->
@@ -138,10 +132,18 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
 <!-- SETTINGS -->
 <section id="s-settings" class="screen scroll">
   <h2>Settings</h2>
+  <div class="setting"><div class="sl">Tools</div>
+    <div class="tools">
+      <button id="btn-test" class="ghost">🔊 Sound test</button>
+      <button id="btn-training" class="ghost">🏓 Endless training</button>
+      <button id="btn-calib" class="ghost">🎯 Calibrate (optional)</button>
+      <button id="btn-rules" class="ghost">📖 Rules as text</button>
+    </div></div>
   <div class="setting"><div class="sl">Difficulty <span class="dim">(hit window &amp; ball speed)</span></div>
     <div class="seg" data-setting="difficulty"><button data-value="easy">Easy</button><button data-value="normal">Normal</button><button data-value="hard">Hard</button></div></div>
   <div class="setting"><div class="sl">Playing hand</div>
     <div class="seg" data-setting="hand"><button data-value="R">Right</button><button data-value="L">Left</button></div></div>
+  <details class="more"><summary>More options</summary>
   <div class="setting"><div class="sl">Table length <span class="dim">(host decides)</span></div>
     <div class="seg" data-setting="table"><button data-value="short">Short</button><button data-value="normal">Normal</button><button data-value="long">Long</button></div></div>
   <div class="setting"><div class="sl">Spin rules <span class="dim">(must tilt to return spin)</span></div>
@@ -156,6 +158,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
     <div class="seg" data-setting="bot"><button data-value="easy">Easy</button><button data-value="normal">Normal</button><button data-value="hard">Hard</button></div></div>
   <div class="setting"><div class="sl">Share play data <span class="dim">(swings &amp; connection info, anonymous id, to improve the game)</span></div>
     <div class="seg" data-setting="data"><button data-value="on">On</button><button data-value="off">Off</button></div></div>
+  </details>
   <button class="ghost back">Back</button>
 </section>
 

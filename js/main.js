@@ -6,6 +6,7 @@ import { initHaptics, haptic } from './haptics.js';
 import { initTelemetry, track, setRoom } from './telemetry.js';
 import { gripArt, swingArt, bigTick } from './draw.js';
 import { TableView, shotIcon, timingBarHTML } from './table.js';
+import { Tutorial } from './tutorial.js';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -131,6 +132,7 @@ $('#btn-start').onclick = async () => {
   keepAwake();
   show('s-menu');
   updateMenuNote();
+  if (inviteCode.length === 4) joinInvite();
   setTimeout(() => { if (!motion.hasSensor) $('#kbd-hint').classList.remove('hidden'); updateMenuNote(); }, 1000);
 };
 
@@ -150,9 +152,23 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { sound.resume(); if (wakeLock) keepAwake(); }
 });
 
+// Opened from an invite link (?room=ABCD): after Tap to start, go straight into that room.
+const inviteCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+if (inviteCode.length === 4) { $('#invite-note').textContent = `You're invited to room ${inviteCode}`; $('#invite-note').classList.remove('hidden'); }
+function joinInvite() {
+  history.replaceState(null, '', location.pathname);
+  $('#btn-join').onclick();
+  $('#join-code').value = inviteCode;
+  if (settings.name) $('#btn-join-go').onclick(); else { $('#join-status').textContent = 'Type your name, then Join.'; $('#join-name').focus(); }
+}
+
 const needsCalibration = () => false;   // calibration is optional: the phone learns your strokes while you play
 
 function updateMenuNote() {
+  const vet = localStorage.getItem('gp.tutDone') === '1';   // new players: How to play first and orange
+  $('#home-btns').classList.toggle('veteran', vet);
+  $('#btn-howto').classList.toggle('primary', !vet);
+  $('#btn-host').classList.toggle('primary', vet);
   $('#menu-note').textContent = !motion.hasSensor ? 'No motion sensor found: keyboard mode (see the bottom of the screen).'
     : motion.side.learning ? '✓ Ready · your first ~10 hits teach the phone your forehand & backhand' : '✓ Ready';
 }
@@ -165,6 +181,7 @@ $('#btn-training').onclick = gated(() => startLocal('train'));
 $('#btn-practice').onclick = gated(() => startLocal('bot'));
 $('#btn-host').onclick = gated(hostLobby);
 $('#btn-join').onclick = gated(() => {
+  if (net && !match) { net.close(); net = null; lobby = null; }   // leave the room this phone was hosting
   show('s-join');
   $('#join-status').textContent = ''; $('#join-code').value = ''; $('#join-players').innerHTML = ''; $('#join-seat').textContent = '';
   $('#join-name').value = settings.name;
@@ -172,7 +189,8 @@ $('#btn-join').onclick = gated(() => {
 });
 $('#btn-calib').onclick = () => { afterCalib = null; startCalibration(); };
 $('#btn-settings').onclick = () => { renderSettings(); show('s-settings'); };
-$('#btn-howto').onclick = () => show('s-howto');
+$('#btn-howto').onclick = () => startTutorial();
+$('#btn-rules').onclick = () => show('s-howto');
 $('#btn-test').onclick = () => show('s-test');
 document.querySelectorAll('.back').forEach((b) => b.onclick = () => {
   motion.recorder = null;
@@ -572,6 +590,15 @@ async function hostLobby() {
     else { lobby.players = lobby.players.filter((p) => p.pid !== pid); broadcastLobby(); }
   };
 }
+$('#btn-invite').onclick = async () => {
+  const code = net?.code;
+  if (!code || !net?.isHost) return;
+  const url = `${location.origin}/?room=${code}`;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Ghost Pong', text: `Join my Ghost Pong room ${code}`, url });
+    else { await navigator.clipboard.writeText(url); $('#host-status').textContent = 'Link copied. Paste it to your friends.'; }
+  } catch { /* closed the share sheet */ }
+};
 $('#btn-host-start').onclick = () => {
   if (!lobby || lobby.players.length < 2) return;
   const msg = { type: 'start', players: lobby.players, table: settings.table, difficulty: settings.difficulty, spinRules: settings.spinRules };
@@ -624,6 +651,23 @@ function startLocal(kind) {
   match = new Match({ kind, players: [{ name: 'YOU' }, { name: other }], meIdx: 0, cfg: settings });
   show('s-game');
 }
+function startTutorial() {
+  match?.destroy();
+  match = new Match({ kind: 'tut', players: [{ name: 'YOU' }, { name: 'COACH' }], meIdx: 0, cfg: { ...settings, difficulty: 'easy' } });
+  const m = match;
+  m.tut = new Tutorial({ match: m, sound, onDone: () => {
+    if (match !== m) return;
+    localStorage.setItem('gp.tutDone', '1');
+    $('#over-title').textContent = "✓ YOU'RE READY";
+    $('#over-score').textContent = '';
+    $('#btn-review').classList.add('hidden');
+    $('#btn-rematch').textContent = 'Play the bot';
+    $('#btn-rematch').dataset.next = 'bot';
+    $('#over').classList.remove('hidden');
+  } });
+  show('s-game');
+  m.tut.run();
+}
 function startNet(m) {
   match?.destroy();
   const meIdx = m.players.findIndex((p) => p.pid === net.myId);
@@ -642,6 +686,7 @@ $('#btn-leave').onclick = leave;
 $('#btn-over-menu').onclick = leave;
 $('#btn-rematch').onclick = () => {
   if (!match) return;
+  if ($('#btn-rematch').dataset.next === 'bot') { startLocal('bot'); return; }
   if (match.kind === 'net') net?.broadcast({ type: 'rematch' });
   match.reset();
 };
@@ -680,6 +725,8 @@ class Match {
     this.rec = { points: [], cur: null, started: Date.now() };
     this.setSpeed(null);
     $('#over').classList.add('hidden');
+    $('#btn-review').classList.remove('hidden');
+    $('#btn-rematch').textContent = 'Rematch'; delete $('#btn-rematch').dataset.next;
     $('#readout').textContent = '';
     this.hideFail();
     if (this.group) this.status('GET IN POSITION', seatingText(this.players));
@@ -693,14 +740,14 @@ class Match {
   nextAlive(i) { for (let k = 1; k <= this.n; k++) { const j = (i + k) % this.n; if (this.alive[j]) return j; } return i; }
 
   get server() {
-    if (this.kind === 'train') return 1;
+    if (this.kind === 'train' || this.kind === 'tut') return 1;
     if (this.group) return this.groupServer;
     return G.server1v1(this.score[0], this.score[1]);
   }
 
   status(big, small = '', cls = '') {
     const b = $('#status-big');
-    b.textContent = big; b.className = cls;
+    b.textContent = big; b.className = cls; this.statusBig = big;
     $('#status-small').textContent = small;
   }
 
@@ -709,6 +756,11 @@ class Match {
     const srv = this.phase === 'over' || this.kind === 'train' ? -1 : this.server;
     const b = $('#board');
     b.classList.toggle('two', !this.group);
+    if (this.kind === 'tut') {
+      const t = this.tut, n = t ? Math.min(t.lesson, t.total) : 0;
+      b.innerHTML = `<div class="p me"><div class="lbl">${n ? `LESSON ${n} / ${t.total}` : 'COACH CHARLIE'}</div><div class="num">${n && this.progress ? this.progress : '🎧'}</div></div>`;
+      return;
+    }
     if (this.kind === 'train') {
       b.innerHTML = `<div class="p me"><div class="lbl">STREAK</div><div class="num">${this.streak}</div><div class="lbl">best ${this.best}</div></div>`;
       return;
@@ -738,6 +790,7 @@ class Match {
     this.ball = null;
     this.rally = 0;
     this.render();
+    if (this.kind === 'tut') return;   // the coach serves when the lesson says so
     this.later(() => {
       if (this.phase !== 'between') return;
       this.phase = 'serve';
@@ -851,7 +904,23 @@ class Match {
     this.render();
     if (this.kind === 'net') {
       net.broadcast({ type: 'shot', to: this.players[to].pid, shot, hit: net.toShared(hit), rally: this.rally });
+    } else if (this.kind === 'tut') {
+      const bb = this.ball;   // lessons: no rally, the coach reacts instead
+      this.later(() => {
+        if (this.ball !== bb) return;
+        this.ball = null; this.phase = 'between'; this.rec.cur = null;
+        this.tut?.result({ ok: true, grade: shot.grade, smash: !!shot.smash });
+      }, 700);
     } else this.botRespond(this.ball);
+  }
+
+  // Lessons: the coach serves one ball as the lesson describes it.
+  tutServe({ x = 0, speed = 22, spin = 0, sitter = false, smash = false }) {
+    if (match !== this) return;
+    this.phase = 'rally'; this.rally = 0;
+    this.rec.cur = { shots: [], server: 1 };
+    const shot = G.makeShot({ aim: -x, spin, sidespin: 0, strength: 0.4, kmh: null }, { speed, sitter, smash, tableF: this.tableF, serve: !sitter && !smash });
+    this.incomingShot(1, 0, shot, performance.now() + 300);
   }
 
   record(from, to, shot) {
@@ -875,7 +944,7 @@ class Match {
     if (to === this.me) {
       this.hideFail();
       try { sound.playIncoming(ball); } catch (e) { console.warn('sound', e); }
-      const who = this.group || this.kind === 'net' ? this.name(from) : this.kind === 'train' ? 'coach' : 'bot';
+      const who = this.group || this.kind === 'net' ? this.name(from) : this.kind === 'train' || this.kind === 'tut' ? 'coach' : 'bot';
       this.later(() => {
         if (this.ball !== ball || ball.done) return;
         if (ball.sitter) { this.status('💥 SMASH CHANCE', `${who} popped it up · swing HARD on the chord`, 'smash'); haptic(); }
@@ -964,6 +1033,12 @@ class Match {
     sound.stopIncoming();
     this.setSpeed(null);
 
+    if (this.kind === 'tut') {
+      if (loser === this.me) { sound.lose(); flash('bad'); this.status(`✗ ${FAIL_WORD[info.type] || msg}`, '', 'bad'); }
+      this.phase = 'between';
+      this.tut?.result({ ok: false, type: info.type });
+      return;
+    }
     if (this.kind === 'train') {
       if (loser === this.me) { sound.lose(); flash('bad'); }
       this.status(loser === this.me ? `✗ ${FAIL_WORD[info.type] || msg}` : '✓ COACH MISSED', `streak was ${this.streak}`, 'bad');
@@ -1097,6 +1172,7 @@ class Match {
   }
 
   destroy() {
+    this.tut?.stop();
     clearInterval(this.tick);
     cancelAnimationFrame(this.raf);
     this.clearTimers();

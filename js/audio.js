@@ -306,6 +306,31 @@ export class Sound {
     this.playIncoming({ hit: now + 100, arrive: now + 100 + flight, x, x0: 0, spin, sidespin: 0, strength: 0.5, beat, ...extra, speed: kmh });
   }
 
+  // ---- coach voice (pre-made mp3s in /voice) ----
+  async loadVoice(ids) {
+    this.voices = this.voices || {};
+    await Promise.all(ids.filter((id) => !this.voices[id]).map(async (id) => {
+      try {
+        const buf = await (await fetch(`voice/${id}.mp3`)).arrayBuffer();
+        this.voices[id] = await this.ctx.decodeAudioData(buf);
+      } catch (e) { console.warn('voice', id, e); }
+    }));
+  }
+
+  // Plays a line; resolves when it has finished (or right away if it is missing).
+  say(id) {
+    this.hush();
+    const buf = this.voices?.[id];
+    if (!buf || !this.ctx) return Promise.resolve();
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const g = this.ctx.createGain(); g.gain.value = 1.4;
+    src.connect(g); g.connect(this.master); src.start();
+    this.voiceSrc = src;
+    return new Promise((res) => { src.onended = () => { if (this.voiceSrc === src) this.voiceSrc = null; res(); }; });
+  }
+
+  hush() { try { this.voiceSrc?.stop(); } catch { /* done */ } this.voiceSrc = null; }
+
   stopIncoming() {
     for (const n of this.flight) { try { n.stop(); } catch { /* already stopped */ } }
     this.flight = [];

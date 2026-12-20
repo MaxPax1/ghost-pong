@@ -1,0 +1,29 @@
+{
+ "voice": "IKne3meq5aSn9XLyUdCD",
+ "model": "eleven_v3",
+ "lines": {
+  "intro": "[excited] G'day! I'm Charlie, your coach. In Ghost Pong the ball is invisible, so you play with your ears. Hold your phone tight, like a paddle. Let's go!",
+  "sound1": "First, a sound check. Here's a ball on your left.",
+  "sound2": "And one on your right.",
+  "sound3": "Hear the difference? Headphones make it even clearer.",
+  "beat": "Every ball counts you in. Tok... tok... tok... PING! Swing right on the PING. Let's do three.",
+  "sides": "Now, left and right. Low notes, the ball is on your left. High notes, it's on your right. Forehand on your racket hand's side, backhand on the other. Four balls!",
+  "speed": "Hit harder, and the ball comes back faster. Watch the number. Over fifty, even the count-in speeds up. Three quick ones!",
+  "spin": "Spin sounds different. A rising whirr is topspin. A falling whoosh is backspin. Just hit them back.",
+  "chance": "[excited] Ooh, the fun part! Deep drums and a big golden chord mean the ball popped up. That's a smash chance. Swing as HARD as you can!",
+  "chance_harder": "Harder! Really whip it!",
+  "incoming": "Now the scary one. That low roar means you've been smashed. It's crazy fast. Just try to get it back!",
+  "done": "[excited] That's it, you're ready! Play the bot, or grab your mates. See ya on the table!",
+  "next": "Got it. Next one!",
+  "r_perfect": "Perfect!",
+  "r_nice": "Nice one!",
+  "r_good": "Good!",
+  "r_smash": "[shouting] BOOM! What a smash!",
+  "r_returned": "[excited] You got it back? Legend!",
+  "r_smashed": "No worries, nobody gets those at first.",
+  "r_early": "Too early. Wait for the PING.",
+  "r_late": "Bit late. Swing right on the PING.",
+  "r_side": "Wrong side! Listen for where it is.",
+  "r_missed": "I didn't feel a swing. Give it a proper swing!"
+ }
+}

@@ -227,3 +227,21 @@ button.armed { background: #6bff9e; color: #04210f; animation: pulse 0.5s ease-i
 .logo-mark { width: 221px; height: auto; margin-bottom: -6px; }
 .byline { position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); margin: 0; font-size: 13px; letter-spacing: 2px; color: var(--dim); }
 #s-start #btn-start { margin-top: 36px; }
+
+/* home */
+.logo-mark.sm { width: 150px; margin-bottom: -4px; }
+button.gear { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 14px; min-width: 0; width: 48px; height: 48px; padding: 0; border-radius: 14px; font-size: 22px; }
+.home-btns { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 360px; margin-top: 14px; }
+button.home { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; text-align: left; min-height: 72px; padding: 14px 22px; font-size: 20px; font-weight: 800; background: var(--panel); color: #e8edf2; border-radius: 20px; }
+button.home small { font-size: 14px; font-weight: 600; color: #9aa6b2; margin-top: 3px; }
+button.home.primary { background: var(--accent); color: #1a0d02; min-height: 84px; }
+button.home.primary small { color: #4a2508; }
+.home-btns.veteran #btn-howto { order: 3; }
+/* settings */
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tools button { min-width: 0; font-size: 15px; padding: 14px 8px; }
+details.more { width: 100%; max-width: 380px; }
+details.more summary { cursor: pointer; padding: 14px 4px; font-weight: 700; color: #b9c3cd; list-style: none; }
+details.more summary::before { content: '▸ '; }
+details.more[open] summary::before { content: '▾ '; }
+#invite-note { color: var(--accent2); font-weight: 700; }
