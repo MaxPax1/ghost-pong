@@ -3,13 +3,14 @@ import { Sound } from './audio.js';
 import { Net, randomCode, MAX_PLAYERS } from './net.js';
 import * as G from './game.js';
 import { initHaptics, haptic } from './haptics.js';
+import { initTelemetry, track, setRoom } from './telemetry.js';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- settings & learned timing ----------
-const DEFAULTS = { difficulty: 'easy', hand: 'R', table: 'normal', spinRules: 'off', flipAim: 'no', visual: 'on', bot: 'normal', name: '' };
+const DEFAULTS = { difficulty: 'easy', hand: 'R', table: 'normal', spinRules: 'off', flipAim: 'no', visual: 'on', bot: 'normal', name: '', data: 'on' };
 let settings = { ...DEFAULTS };
 try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('gp.settings') || '{}') }; } catch { /* defaults */ }
 delete settings.strict; delete settings.latency;
@@ -30,6 +31,7 @@ function learnTiming(rawDt) {
 const motion = new Motion();
 const sound = new Sound();
 motion.flipAim = settings.flipAim === 'yes';
+initTelemetry({ isEnabled: () => settings.data !== 'off', getName: () => settings.name || '' });
 let net = null;
 let match = null;
 let lobby = null;
@@ -204,6 +206,8 @@ function startCalibration() {
     if (cal.stage === 'fh' && cal.fh.length >= 3) cal.stage = 'bh';
     else if (cal.stage === 'bh' && cal.bh.length >= 3) {
       const res = motion.buildCalibration(cal.fh, cal.bh);
+      const strip = (l) => l.map(({ raw, ...f }) => f);
+      track('calibration', { ok: res.ok, reason: res.reason, fh: strip(cal.fh), bh: strip(cal.bh), calib: motion.calib });
       motion.recorder = null;
       cal.stage = res.ok ? 'done' : 'fail';
       cal.reason = res.reason;
@@ -344,8 +348,9 @@ async function hostLobby() {
   let ok = false;
   for (let tries = 0; tries < 3 && !ok; tries++) {
     const code = randomCode();
-    try { await net.host(code); $('#host-code').textContent = code; ok = true; }
+    try { await net.host(code, myName($('#host-name'))); $('#host-code').textContent = code; ok = true; setRoom(code); track('host_ok', {}); }
     catch (e) {
+      track('host_fail', { error: e?.type, steps: net.steps });
       if (e?.type !== 'unavailable-id' || tries === 2) {
         $('#host-status').textContent = 'Could not create a room (' + (e?.type || e?.message || 'error') + '). Check the internet connection.';
         return;
@@ -364,6 +369,12 @@ async function hostLobby() {
       if (p) p.name = String(m.name).slice(0, 12); else lobby.players.push({ pid: m.from, name: String(m.name || 'Player').slice(0, 12) });
       broadcastLobby();
     } else if (match) match.onNet(m);
+  };
+  n.onClosed = () => {
+    if (net !== n) return;
+    track('host_lost', {});
+    if (match) { match.status('CONNECTION LOST', 'Check the internet, then host again', 'bad'); }
+    else $('#host-status').textContent = 'Lost the connection to the server. Go back and host again.';
   };
   n.onPeerLeft = (pid) => {
     if (net !== n) return;
@@ -399,16 +410,18 @@ $('#btn-join-go').onclick = async () => {
     else { $('#join-status').textContent = 'The host left.'; $('#btn-join-go').disabled = false; }
   };
   try {
-    await n.join(code);
+    await n.join(code, myName($('#join-name')));
+    setRoom(code); track('join_ok', { rtt: n.rtt });
     n.toHost({ type: 'hello', name: myName($('#join-name')) });
     $('#join-status').textContent = 'Joined! Waiting for the host to start…';
   } catch (e) {
     const st = n.steps || {};
+    track('join_fail', { code, error: e?.type, steps: st, online: navigator.onLine });
     const mark = (v) => (v === true ? '✓' : v === false ? '✗' : '…');
-    const diag = `server ${mark(st.server)} · room ${mark(st.room)} · phone link ${mark(st.link)}${st.ice ? ` (${st.ice})` : ''}${e?.type ? ` · ${e.type}` : ''}`;
+    const diag = `server ${mark(st.server)} · room ${mark(st.room)}${e?.type ? ` · ${e.type}` : ''}`;
     $('#join-status').textContent = e?.type === 'peer-unavailable' ? 'No room with that code. Check the 4 letters, and the host must keep the app open.'
-      : st.server !== true ? `Can't reach the game server. Check your internet. [${diag}]`
-      : `Found the room but the phones can't link up. Try the same Wi-Fi, or one phone's hotspot. [${diag}]`;
+      : e?.type === 'full' ? 'That room is full.'
+      : `Can't reach the game server. Check your internet and try again. [${diag}]`;
     $('#btn-join-go').disabled = false;
     n.close(); if (net === n) net = null;
   }
@@ -430,6 +443,7 @@ function startNet(m) {
 }
 function leave() {
   match?.destroy(); match = null;
+  setRoom(null);
   net?.close(); net = null; lobby = null;
   glow(0, 0);
   show('s-menu'); updateMenuNote();
@@ -541,27 +555,41 @@ class Match {
   }
 
   onSwing(sw) {
+    const b0 = this.ball;
+    const ballInfo = b0 && b0.to === this.me && !b0.done
+      ? { x: b0.x, spin: b0.spin, speed: b0.speed, flight: b0.flight, dt: Math.round(sw.t - b0.arrive), hw: Math.round(G.halfWindow(b0, this.cfg.difficulty)) } : null;
+    const phase = this.phase;
+    const res = this._onSwing(sw);
+    const { raw, feat, ...rest } = sw;
+    track('swing', {
+      res: res || 'ignored', phase, kind: this.kind, kb: !raw, ball: ballInfo,
+      offset: Math.round(timing.offset), diff: this.cfg.difficulty, hand: settings.hand, rally: this.rally,
+      sw: rest, feat, raw,
+    });
+  }
+
+  _onSwing(sw) {
     const why = this.phase === 'between' ? ' · (wait, next point is starting)'
       : this.phase === 'serve' && this.server !== this.me ? ' · (not your serve, listen for theirs)' : '';
     $('#readout').textContent = G.describeSwing(sw) + why;
-    if (!this.alive[this.me]) return;
+    if (!this.alive[this.me]) return 'out';
     if (this.phase === 'serve' && this.server === this.me) {
       const to = this.pickTarget(sw);
-      if (to == null) return;
+      if (to == null) return 'no-target';
       this.launch(G.makeShot(sw, { speed: 1, tableF: this.tableF, serve: true }), to, sw.t, { big: 'SERVED', small: 'speed 1' });
-      return;
+      return 'serve';
     }
     const b = this.ball;
     if (this.phase === 'rally' && b && b.to === this.me && !b.done) {
       const hw = G.halfWindow(b, this.cfg.difficulty);
-      if (sw.t < b.arrive + timing.offset - hw - 450) return;   // a warm-up swing, ignore
+      if (sw.t < b.arrive + timing.offset - hw - 450) return 'warmup';   // a warm-up swing, ignore
       const j = G.judge(b, sw, { hand: settings.hand, spinRules: this.cfg.spinRules, difficulty: this.cfg.difficulty, offset: timing.offset });
       learnTiming(sw.t - b.arrive);
       b.done = true;
       if (!j.ok) {
         sound.stopIncoming(); sound.whiff();
         this.iLost(j.msg, G.describeBall(b, settings.hand));
-        return;
+        return j.msg;
       }
       this.rally++;
       if (this.kind === 'train') {
@@ -572,7 +600,9 @@ class Match {
       const shot = G.makeShot(sw, { speed, tableF: this.tableF });
       const t = G.gradeText(j.grade, speed);
       this.launch(shot, this.pickTarget(sw), sw.t, t);
+      return j.grade;
     }
+    return this.phase === 'between' ? 'between' : 'ignored';
   }
 
   // I hit the ball towards player `to`.
@@ -635,6 +665,7 @@ class Match {
   applyLost(loser, msg, detail = '') {
     if (loser < 0 || this.phase === 'over') return;
     const b = this.ball;
+    track('point', { kind: this.kind, lost: loser === this.me ? 'me' : this.name(loser), msg, speed: b?.speed, rally: this.rally, n: this.n });
     this.ball = null;
     this.clearTimers();
     sound.stopIncoming();

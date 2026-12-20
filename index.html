@@ -7,7 +7,10 @@
 <meta name="theme-color" content="#0b0f14">
 <title>Ghost Pong</title>
 <link rel="stylesheet" href="style.css">
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+// The game moved to its own server (online play works on any network there).
+if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pong.maksmalenica.workers.dev/' + location.search);
+</script>
 </head>
 <body>
 <div class="glow left" id="glow-left"></div>
@@ -153,6 +156,8 @@
     <div class="seg" data-setting="visual"><button data-value="on">On</button><button data-value="off">Off</button></div></div>
   <div class="setting"><div class="sl">Bot level</div>
     <div class="seg" data-setting="bot"><button data-value="easy">Easy</button><button data-value="normal">Normal</button><button data-value="hard">Hard</button></div></div>
+  <div class="setting"><div class="sl">Share play data <span class="dim">(swings &amp; connection info, anonymous id, to improve the game)</span></div>
+    <div class="seg" data-setting="data"><button data-value="on">On</button><button data-value="off">Off</button></div></div>
   <button class="ghost back">Back</button>
 </section>
 

@@ -1,0 +1,12 @@
+{
+  // Ghost Pong on Cloudflare: the site (static files), the game rooms (one Durable Object
+  // per 4-letter code, phones talk to it over a WebSocket) and a D1 database for play data.
+  "name": "ghost-pong",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./", "binding": "ASSETS", "run_worker_first": ["/ws/*", "/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "d1_databases": [{ "binding": "DB", "database_name": "ghost-pong-data", "database_id": "eb2a4a81-efd5-43cf-9756-c6b929f281fe" }],
+  "observability": { "enabled": true }
+}

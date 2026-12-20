@@ -95,7 +95,12 @@ export class Motion {
     f.raw = this.buf.filter((s) => s.t >= peak.t - 450 && s.t <= end)
       .map((s) => [Math.round(s.t - peak.t), ...s.a.map(r2), ...s.up.map((v) => Math.round(v * 1000) / 1000), ...s.r.map(Math.round)]);
     if (this.recorder) { this.recorder(f); return; }
-    if (this.calib && this.onSwing) this.onSwing(this.analyse(f));
+    if (this.calib && this.onSwing) {
+      const a = this.analyse(f);
+      a.raw = f.raw;   // for play data
+      a.feat = { peakRot: Math.round(f.peakRot), peakAcc: Math.round(f.peakAcc * 10) / 10, pathDeg: Math.round(f.pathDeg), rotDir: f.rotDir.map((v) => Math.round(v * 1000) / 1000) };
+      this.onSwing(a);
+    }
   }
 
   _features(peak, peakAcc) {
