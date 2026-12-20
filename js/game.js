@@ -42,7 +42,8 @@ export function grade(dt, hw) {
 // +1 harder than usual (ball +1 faster), -1 softer (ball 1 slower), 0 normal.
 export function nextBall(inc, gr, power = 0) {
   if (!inc) return { speed: 1, base: 1 };
-  const base = inc.sitter ? (inc.base || 1) : (inc.speed || 1);
+  power = Number.isInteger(power) ? Math.max(-1, Math.min(1, power)) : 0;
+  const base = Math.max(1, Math.round(inc.sitter ? (inc.base || 1) : (inc.speed || 1)));
   if (gr === 'scraped') return { speed: base, base, sitter: true };            // popped up
   if (inc.sitter && power > 0) {
     const sp = base + 5 + (gr === 'perfect' ? 1 : 0);

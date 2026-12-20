@@ -726,6 +726,7 @@ class Match {
     const el = $('#speed');
     if (sp == null) { el.innerHTML = ''; el.className = 'speed'; this.shownSpeed = null; return; }
     const up = this.shownSpeed != null && sp > this.shownSpeed;
+    sp = Math.round(sp);
     el.innerHTML = `${sp}<small>SPEED</small>`;
     el.className = 'speed ' + kind;
     if (up || kind === 'smash') { void el.offsetWidth; el.classList.add('up'); }
