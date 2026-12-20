@@ -258,8 +258,7 @@ export class Sound {
   // SITTER countdown: drum roll + rising whoosh into a big golden chord. Swing HARD on the chord.
   _smashChance(t1, beat, path, near, list) {
     const ctx = this.ctx, now = ctx.currentTime;
-    const tb = t1 - 4 * beat;
-    if (tb > now) this.tok(tb, this._panner(path(0.75)), { freq: 1050, gain: 1.4, decay: 0.09, noise: 0.45 }, list);
+    // (no separate first tok: straight into the rise)
     // accelerating drum roll
     let t = t1 - 1.1, gap = 0.16;
     while (t < t1 - 0.04) {

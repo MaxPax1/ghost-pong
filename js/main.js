@@ -567,7 +567,9 @@ class Match {
   }
 
   onSwing(sw) {
-    $('#readout').textContent = G.describeSwing(sw);
+    const why = this.phase === 'between' ? ' · (wait, next point is starting)'
+      : this.phase === 'serve' && this.server !== this.me ? ' · (not your serve, listen for theirs)' : '';
+    $('#readout').textContent = G.describeSwing(sw) + why;
     if (!this.alive[this.me]) return;
     if (this.phase === 'serve' && this.server === this.me) {
       const to = this.pickTarget(sw);
@@ -601,12 +603,13 @@ class Match {
   // I hit the ball towards player `to`. inc = the ball I returned (null on a serve).
   launch(shot, to, tLocal, inc) {
     this.phase = 'rally';
-    sound.stopIncoming();
-    sound.myHit(shot); haptic(); flash(shot.smash ? 'smash' : 'good');
-    const hit = Math.max(tLocal, performance.now() - 60);
+    const now = performance.now();
+    const hit = Number.isFinite(tLocal) ? Math.min(now, Math.max(tLocal, now - 60)) : now;
     const out = { ...shot, hit, arrive: hit + shot.flight };
     if (this.group) out.outPan = G.sideFrom(this.me, to, this.n);
-    sound.playOutgoing(out);
+    // sound must never be able to stop the ball from flying
+    try { sound.stopIncoming(); sound.myHit(shot); sound.playOutgoing(out); } catch (e) { console.warn('sound', e); }
+    haptic(); flash(shot.smash ? 'smash' : 'good');
     this.ball = { ...shot, from: this.me, to, hit, arrive: hit + shot.flight, done: false };
     let t = G.shotText(shot, inc || shot);
     if (inc && inc.smash && !shot.smash) { sound.retrieved(); t = { big: 'RETRIEVED!', small: t.small, cls: 'good' }; }
@@ -626,7 +629,7 @@ class Match {
     this.ball = ball;
     this.render();
     if (to === this.me) {
-      sound.playIncoming(ball);
+      try { sound.playIncoming(ball); } catch (e) { console.warn('sound', e); }
       const who = this.group ? `from ${this.name(from)} · ` : '';
       this.later(() => {
         if (this.ball !== ball || ball.done) return;
