@@ -5,26 +5,27 @@ Ping pong with an invisible ball. Your phone is the paddle.
 **Play:** https://maxpax1.github.io/ghost-pong/ (open in Safari on iPhone)
 
 ## How it works
-- The ball is a **sound**. You hear your opponent hit it, it flies toward you in 3D (earbuds recommended) and bounces on your side. Then you swing.
-- **Forehand / backhand** depends on which side the ball comes to.
-- **Power:** a harder swing sends a faster ball. A hard swing with perfect timing is a smash.
-- **Placement:** an early hit pulls the ball cross-court, a late hit pushes it the other way.
-- **Topspin:** brush up. The ball arrives early; the receiver must close the face (tilt forward).
-- **Backspin:** chop down. The ball arrives late; the receiver must open the face (tilt back).
-- **Sidespin** (experimental): twist the wrist. The ball curves late.
-- First to 11, win by 2, serve switches every 2 points.
+- The ball is a **sound**: the hit, a rising whistle, then a steady countdown,
+  **TOK · tok · tok · PING**. Swing on the PING. The game learns if you tend to swing
+  early or late (including Bluetooth delay) and corrects for it.
+- **Left/right:** with earbuds you hear the side. Without them, high notes mean right and low notes mean left.
+- **Aim:** lean the phone's **tip** left or right as you hit. The ball goes where you point.
+- **Power, topspin (brush up), backspin (chop down)**, smash on very hard swings.
 
-## Playing
-1. Both players open the link, tap **Tap to start**, and allow motion access.
-2. **Calibrate swing:** 3 forehands + 3 backhands (once per phone).
-3. One player taps **Host a game** and reads out the 4-letter code; the other taps **Join a game**.
-4. Or play **Practice vs bot** alone.
+## Modes
+- **Training:** endless balls from a coach, no score, track your best streak.
+- **vs Bot:** 1v1 to 11.
+- **Host / Join, 2 players:** classic 1v1 to 11.
+- **Host / Join, 3–6 players:** sit around the table in the order shown (next name on your
+  right), point the tip at who you want to send the ball to. 3 lives each, last one standing wins.
+- **Swing Lab:** records labelled swings and exports a data file, used to tune the detection.
 
-Tips: turn silent mode off, use earbuds (set *Audio delay → Earbuds* in Settings), grip tight.
+## Tips
+Turn silent mode off, use earbuds, grip tight. Settings → Difficulty: start on Easy.
 For the best connection, be on the same Wi-Fi or hotspot.
 
 ## Tech
-Plain HTML/JS, no build step. Device motion → swing detection (`js/motion.js`), rules
-(`js/game.js`), Web Audio HRTF sound (`js/audio.js`), WebRTC via PeerJS with clock sync
-(`js/net.js`). On a computer without motion sensors there's a keyboard mode
-(F/R/V forehand flat/top/back, J/U/N backhand, Shift = smash).
+Plain HTML/JS, no build step. Device motion → swing detection and aim (`js/motion.js`), rules and
+seating geometry (`js/game.js`), Web Audio (`js/audio.js`), WebRTC via PeerJS in a star layout with
+host relay, clock sync and a heartbeat (`js/net.js`). On a computer without motion sensors there's a
+keyboard mode (F/R/V forehand flat/top/back, J/U/N backhand, 1/2/3 aim, Shift = smash).

@@ -30,24 +30,30 @@
 <!-- MENU -->
 <section id="s-menu" class="screen">
   <div class="logo small">GHOST<span>PONG</span></div>
-  <button id="btn-practice" class="big">Practice vs bot</button>
-  <button id="btn-host">Host a game</button>
-  <button id="btn-join">Join a game</button>
   <div class="row">
-    <button id="btn-calib" class="ghost">Calibrate swing</button>
-    <button id="btn-settings" class="ghost">Settings</button>
+    <button id="btn-training" class="big">Training</button>
+    <button id="btn-practice" class="big">vs Bot</button>
   </div>
   <div class="row">
-    <button id="btn-howto" class="ghost">How to play</button>
+    <button id="btn-host">Host a game</button>
+    <button id="btn-join">Join a game</button>
+  </div>
+  <div class="row">
+    <button id="btn-calib" class="ghost">Calibrate</button>
+    <button id="btn-lab" class="ghost">Swing Lab</button>
+  </div>
+  <div class="row">
+    <button id="btn-settings" class="ghost">Settings</button>
     <button id="btn-test" class="ghost">Sound test</button>
   </div>
+  <button id="btn-howto" class="ghost">How to play</button>
   <p id="menu-note" class="note"></p>
 </section>
 
 <!-- SOUND & SENSOR TEST -->
 <section id="s-test" class="screen">
   <h2>Sound &amp; sensor test</h2>
-  <p class="note">You should hear: hit, the ball flying, then <b>TOK · ti · PING</b>. Swing on the <b>PING</b>. Right balls have higher notes, left balls lower.</p>
+  <p class="note">You should hear: the hit, a rising whistle, then <b>TOK · tok · tok · PING</b>. Swing on the <b>PING</b>. Right balls have higher notes, left balls lower.</p>
   <div class="row">
     <button id="test-left">◀ Ball left</button>
     <button id="test-right">Ball right ▶</button>
@@ -64,14 +70,13 @@
 <section id="s-howto" class="screen scroll">
   <h2>How to play</h2>
   <div class="howto">
-    <p><b>The ball is a sound.</b> You hear your opponent hit it and the ball fly toward you. Then comes a steady count-in: <b>TOK</b> (bounce on your side) · <i>ti</i> · <b>PING!</b> <b>Swing on the PING.</b> It always has the same rhythm, so you can feel it coming.</p>
-    <p><b>Left or right?</b> With earbuds, the ball is on its side from the moment it's hit. Without earbuds, listen to the pitch of the count-in: <b>high notes = right</b>, <b>low notes = left</b>, in-between = middle. Ball on your forehand side means a forehand swing; on your backhand side, a backhand. Near the middle, either works.</p>
-    <p><b>Power.</b> A harder swing sends a faster ball. A hard swing with perfect timing is a <b>smash</b>.</p>
-    <p><b>Placement.</b> Hitting early pulls the ball cross-court, hitting late pushes it the other way.</p>
-    <p><b>Topspin:</b> brush <b>upward</b> through the ball. It dips and arrives <b>early</b>, so the receiver must <b>close the face</b> (tilt the phone forward) or it flies long. It sounds like a <i>rising whirr</i>.</p>
-    <p><b>Backspin:</b> chop <b>downward</b>. It floats and arrives <b>late</b>, so the receiver must <b>open the face</b> (tilt back) or it goes into the net. It sounds like a <i>falling whoosh</i>.</p>
-    <p><b>Sidespin (experimental):</b> twist your wrist as you hit. The ball curves late, so you hear it swing sideways.</p>
-    <p><b>Scoring.</b> First to 11, win by 2. The serve switches every 2 points. To serve, just swing.</p>
+    <p><b>The ball is a sound.</b> You hear the hit, then a whistle that rises as the ball comes closer. Then a steady countdown: <b>TOK</b> (bounce on your side) · <b>tok</b> · <b>tok</b> · <b>PING!</b> <b>Swing on the PING.</b> The game learns whether you tend to swing early or late and adjusts for you.</p>
+    <p><b>Left or right?</b> With earbuds you hear the side. Without them, listen to the pitch: <b>high notes = right</b>, <b>low notes = left</b>, in-between = middle. Ball on your forehand side means forehand; backhand side, backhand. Middle: anything goes.</p>
+    <p><b>Aim: point the tip.</b> As you hit, lean the <b>top of your phone</b> left or right, like pointing the paddle's tip. The ball goes exactly where you point. Straight up = middle.</p>
+    <p><b>Power.</b> A harder swing sends a faster ball. A really hard one is a <b>smash</b>.</p>
+    <p><b>Topspin:</b> brush <b>upward</b>. The ball arrives a bit <b>early</b> (rising whirr). <b>Backspin:</b> chop <b>downward</b>. It arrives a bit <b>late</b> (falling whoosh). With "Spin rules" on, the receiver must also tilt the phone right: forward vs topspin, back vs backspin.</p>
+    <p><b>1 vs 1:</b> first to 11, win by 2. The serve switches every 2 points. Swing to serve.</p>
+    <p><b>3–6 players:</b> sit around the table in the order shown; the next name sits on your <b>right</b>. Point the tip toward the person you want to send the ball to: far left, across, far right. Miss and you lose a life (3 each). The last player standing wins.</p>
   </div>
   <button class="ghost back">Back</button>
 </section>
@@ -89,35 +94,61 @@
   </div>
 </section>
 
+<!-- SWING LAB -->
+<section id="s-lab" class="screen">
+  <h2>Swing Lab</h2>
+  <p class="note dim">Do the swing shown, 3 times each. This records what your phone feels so the detection can be tuned to real swings.</p>
+  <div class="instr" id="lab-task"></div>
+  <div class="cal-count" id="lab-count"></div>
+  <div class="readout" id="lab-read"></div>
+  <div id="lab-summary" class="diag hidden"></div>
+  <div class="row">
+    <button id="lab-skip" class="ghost">Skip</button>
+    <button id="lab-share">Share data</button>
+  </div>
+  <button class="ghost back">Back</button>
+</section>
+
 <!-- HOST -->
-<section id="s-host" class="screen">
-  <h2>Your room code</h2>
+<section id="s-host" class="screen scroll">
+  <h2>Host a game</h2>
+  <input id="host-name" class="name" maxlength="12" placeholder="Your name" autocomplete="off" autocorrect="off" spellcheck="false">
   <div class="code" id="host-code">····</div>
   <p id="host-status" class="note">Creating room…</p>
-  <p class="note dim">Tip: be on the same Wi-Fi or hotspot for the best connection.</p>
+  <div id="host-players" class="players"></div>
+  <p id="host-seat" class="note"></p>
+  <button id="btn-host-start" class="big" disabled>Start game</button>
+  <p class="note dim">2 players: classic to 11. 3–6 players: aim at who you want, 3 lives each. Best on the same Wi-Fi or hotspot.</p>
   <button class="ghost back">Cancel</button>
 </section>
 
 <!-- JOIN -->
-<section id="s-join" class="screen">
-  <h2>Enter room code</h2>
-  <input id="join-code" maxlength="4" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="ABCD">
+<section id="s-join" class="screen scroll">
+  <h2>Join a game</h2>
+  <input id="join-name" class="name" maxlength="12" placeholder="Your name" autocomplete="off" autocorrect="off" spellcheck="false">
+  <input id="join-code" maxlength="4" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="CODE">
   <button id="btn-join-go" class="big">Join</button>
   <p id="join-status" class="note"></p>
+  <div id="join-players" class="players"></div>
+  <p id="join-seat" class="note"></p>
   <button class="ghost back">Back</button>
 </section>
 
 <!-- SETTINGS -->
 <section id="s-settings" class="screen scroll">
   <h2>Settings</h2>
+  <div class="setting"><div class="sl">Difficulty <span class="dim">(hit window &amp; ball speed)</span></div>
+    <div class="seg" data-setting="difficulty"><button data-value="easy">Easy</button><button data-value="normal">Normal</button><button data-value="hard">Hard</button></div></div>
   <div class="setting"><div class="sl">Playing hand</div>
     <div class="seg" data-setting="hand"><button data-value="R">Right</button><button data-value="L">Left</button></div></div>
   <div class="setting"><div class="sl">Table length <span class="dim">(host decides)</span></div>
     <div class="seg" data-setting="table"><button data-value="short">Short</button><button data-value="normal">Normal</button><button data-value="long">Long</button></div></div>
-  <div class="setting"><div class="sl">Audio delay <span class="dim">(Bluetooth earbuds lag)</span></div>
-    <div class="seg" data-setting="latency"><button data-value="0">Speaker</button><button data-value="150">Earbuds</button><button data-value="250">Laggy BT</button></div></div>
-  <div class="setting"><div class="sl">Spin rules</div>
-    <div class="seg" data-setting="strict"><button data-value="off">Off</button><button data-value="easy">Easy</button><button data-value="real">Real</button></div></div>
+  <div class="setting"><div class="sl">Spin rules <span class="dim">(must tilt to return spin)</span></div>
+    <div class="seg" data-setting="spinRules"><button data-value="off">Off</button><button data-value="easy">Easy</button><button data-value="real">Real</button></div></div>
+  <div class="setting"><div class="sl">Aim direction <span class="dim">(if left/right feel swapped)</span></div>
+    <div class="seg" data-setting="flipAim"><button data-value="no">Normal</button><button data-value="yes">Flipped</button></div></div>
+  <div class="setting"><div class="sl">Timing auto-correction</div>
+    <div class="row"><div id="timing-info" class="note" style="flex:2;text-align:left;margin:0"></div><button id="timing-reset" class="ghost small">Reset</button></div></div>
   <div class="setting"><div class="sl">Visual assist <span class="dim">(screen edge glows)</span></div>
     <div class="seg" data-setting="visual"><button data-value="on">On</button><button data-value="off">Off</button></div></div>
   <div class="setting"><div class="sl">Bot level</div>
@@ -127,10 +158,7 @@
 
 <!-- GAME -->
 <section id="s-game" class="screen">
-  <div class="scoreboard">
-    <div class="side"><div class="lbl">YOU</div><div id="score-me" class="num">0</div><div class="srv" id="srv-me"></div></div>
-    <div class="side"><div class="lbl" id="opp-name">BOT</div><div id="score-opp" class="num">0</div><div class="srv" id="srv-opp"></div></div>
-  </div>
+  <div id="board" class="board"></div>
   <div class="center">
     <div id="status-big"></div>
     <div id="status-small"></div>
@@ -146,7 +174,7 @@
   </div>
 </section>
 
-<div id="kbd-hint" class="kbd hidden">No motion sensor, so keyboard mode: <b>F</b>/<b>R</b>/<b>V</b> = forehand flat/top/back · <b>J</b>/<b>U</b>/<b>N</b> = backhand flat/top/back · hold <b>Shift</b> = smash</div>
+<div id="kbd-hint" class="kbd hidden">Keyboard mode: <b>F</b>/<b>R</b>/<b>V</b> = forehand flat/top/back · <b>J</b>/<b>U</b>/<b>N</b> = backhand · <b>1</b>/<b>2</b>/<b>3</b> = aim left/middle/right · hold <b>Shift</b> = smash</div>
 
 <script type="module" src="js/main.js"></script>
 </body>

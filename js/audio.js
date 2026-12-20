@@ -6,7 +6,7 @@ export class Sound {
   constructor() {
     this.ctx = null;
     this.latency = 0;      // ms: play incoming sounds this much earlier (Bluetooth delay)
-    this.distance = 2.6;   // metres to the opponent (scaled by table length)
+    this.distance = 3.5;   // metres to the opponent (scaled by table length)
     this.flight = [];      // nodes of the ball currently in the air
   }
 
@@ -67,7 +67,7 @@ export class Sound {
 
   _pos(node, { pan, dist }, t, ramp) {
     const m = ramp ? 'linearRampToValueAtTime' : 'setValueAtTime';
-    const near = Math.max(0, Math.min(1, 1 - (dist - 0.3) / 3));   // 0 far … 1 at your paddle
+    const near = Math.max(0, Math.min(1, 1 - (dist - 0.3) / 3.5));   // 0 far … 1 at your paddle
     node.gain[m](0.3 + 0.9 * near, t);
     node._lp.frequency[m](1800 + 14000 * near * near, t);
     if (node._sp) node._sp.pan[m](Math.max(-1, Math.min(1, pan)), t);
@@ -121,10 +121,11 @@ export class Sound {
 
   // Count-in notes by side: left = lower, middle = mid, right = higher.
   // A second side cue that also works on the phone speaker, without earbuds.
+  // [beat1, beat2, beat3, PING]: a rising arpeggio ending an octave above the first note.
   static cueNotes(x) {
-    if (x <= -0.2) return [988, 1319];   // B5 → E6
-    if (x >= 0.2) return [1568, 2093];   // G6 → C7
-    return [1175, 1568];                 // D6 → G6
+    if (x <= -0.25) return [659, 784, 988, 1319];   // E5 G5 B5 → E6   (left: low)
+    if (x >= 0.25) return [988, 1175, 1480, 1976];  // B5 D6 F#6 → B6  (right: high)
+    return [784, 988, 1175, 1568];                  // G5 B5 D6 → G6   (middle)
   }
 
   // The ball flying towards me. b = { hit, arrive (perf ms), x, x0, spin, sidespin, strength }
@@ -150,7 +151,7 @@ export class Sound {
     const filt = ctx.createBiquadFilter();
     const amp = ctx.createGain();
     const spin = b.spin || 0, aspin = Math.abs(spin);
-    const level = 0.12 + 0.5 * aspin + 0.15 * (b.strength || 0);
+    const level = 0.06 + 0.4 * aspin + 0.1 * (b.strength || 0);
     if (spin > 0.15) {           // topspin: rising whirr
       filt.type = 'bandpass'; filt.Q.value = 7;
       filt.frequency.setValueAtTime(700, start); filt.frequency.exponentialRampToValueAtTime(2800, t1);
@@ -176,15 +177,35 @@ export class Sound {
       list.push(lfo);
     }
 
-    // Timing cue: a steady 3-beat count-in that always sounds the same:
-    //   TOK (bounce on your side) . ti . PING!  -> swing on the PING.
-    const beat = Math.min(0.2, Math.max(0.11, 0.15 * T));
-    const tb = t1 - 2 * beat;
+    // Rising whistle: a steady glide upward that peaks exactly at the hit moment.
+    const wh = ctx.createOscillator(); wh.type = 'sine';
+    const wg = ctx.createGain();
+    wh.frequency.setValueAtTime(260 * Math.pow(1200 / 260, Math.max(0, (start - t0) / T)), start);
+    wh.frequency.exponentialRampToValueAtTime(1200, t1);
+    wg.gain.setValueAtTime(0.0001, start);
+    wg.gain.exponentialRampToValueAtTime(0.12, t1 - 0.01);
+    wg.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.04);
+    wh.connect(wg); wg.connect(p);
+    wh.start(start); wh.stop(t1 + 0.06);
+    list.push(wh);
+
+    // Countdown at a steady tempo:  TOK … tok … tok … PING!   -> swing on the PING.
+    // The first TOK is the bounce on your side. Notes rise; their pitch also tells the side.
+    const beat = Math.min(0.32, Math.max(0.2, 0.22 * T));
     const near = this._panner(path(0.97));
-    if (tb > now) this.tok(tb, this._panner(path(0.72)), { freq: 1050, gain: 1.6, decay: 0.09, noise: 0.45 }, list);
-    const [ti, ping] = Sound.cueNotes(b.x);
-    if (t1 - beat > now) this.note(t1 - beat, near, ti, 0.35, 0.09, list);          // soft
-    if (t1 > now - 0.02) this.note(Math.max(t1, now), near, ping, 1.0, 0.35, list, true); // bright: HIT NOW
+    const notes = Sound.cueNotes(b.x);
+    for (let k = 3; k >= 1; k--) {
+      const t = t1 - k * beat;
+      if (t <= now) continue;
+      if (k === 3) this.tok(t, this._panner(path(0.75)), { freq: 1050, gain: 1.4, decay: 0.09, noise: 0.45 }, list);
+      this.note(t, near, notes[3 - k], 0.3 + 0.1 * (3 - k), 0.08, list);
+    }
+    if (t1 > now - 0.02) this.note(Math.max(t1, now), near, notes[3], 1.0, 0.4, list, true); // bright: HIT NOW
+  }
+
+  // Someone else's rally (group mode): a quiet distant hit from their direction.
+  spectateHit(pan) {
+    this.tok(this.ctx.currentTime, this._panner({ pan, dist: 3 }), { freq: 2200, gain: 0.8, decay: 0.06, noise: 0.5 });
   }
 
   // A clean bell-like note (the "hit now" cue). accent adds a sparkle on top.
@@ -207,7 +228,7 @@ export class Sound {
   // Sound test: a full ball to one side (x: -1 left, +1 right).
   testBall(x, spin = 0) {
     const now = performance.now() + this.latency;
-    this.playIncoming({ hit: now + 100, arrive: now + 1200, x, x0: 0, spin, sidespin: 0, strength: 0.5 });
+    this.playIncoming({ hit: now + 100, arrive: now + 2100, x, x0: 0, spin, sidespin: 0, strength: 0.5 });
   }
 
   stopIncoming() {
@@ -220,7 +241,8 @@ export class Sound {
     const ctx = this.ctx, now = ctx.currentTime;
     const t0 = this.at(o.hit, false), t1 = this.at(o.arrive, false), T = t1 - t0;
     // Their right is my left (we face each other), and it's far away, so a smaller pan.
-    const D = this.distance, endPan = -Sound.sidePan(o.x) * 0.6;
+    const D = this.distance;
+    const endPan = o.outPan != null ? o.outPan : -Sound.sidePan(o.x) * 0.6;
     const path = (u) => ({ pan: endPan * u, dist: 0.3 + (D - 0.3) * u });
     const tb = t0 + 0.72 * T;
     if (tb > now) this.tok(tb, this._panner(path(0.72)), { freq: 1050, gain: 1.2, decay: 0.08, noise: 0.4 });

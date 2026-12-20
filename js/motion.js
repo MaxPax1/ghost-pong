@@ -89,6 +89,11 @@ export class Motion {
     }
     if (peak.rot < MIN_PEAK_ROT || peakAcc < MIN_PEAK_ACC) return;
     const f = this._features(peak, peakAcc);
+    // raw sensor window, for the Swing Lab export
+    const end = sw.samples[sw.samples.length - 1].t;
+    const r2 = (v) => Math.round(v * 100) / 100;
+    f.raw = this.buf.filter((s) => s.t >= peak.t - 450 && s.t <= end)
+      .map((s) => [Math.round(s.t - peak.t), ...s.a.map(r2), ...s.up.map((v) => Math.round(v * 1000) / 1000), ...s.r.map(Math.round)]);
     if (this.recorder) { this.recorder(f); return; }
     if (this.calib && this.onSwing) this.onSwing(this.analyse(f));
   }
@@ -139,16 +144,25 @@ export class Motion {
       ss0: mean(list.map((f) => dot(f.rotRaw, n))),
       rot0: mean(list.map((f) => f.peakRot)),
       acc0: mean(list.map((f) => f.peakAcc)),
+      aim0: mean(list.map((f) => aimDeg(f.up, n))),
     });
-    this.calib = { k, fh: side(fh, nF), bh: side(bh, nB), v: 1 };
+    this.calib = { k, fh: side(fh, nF), bh: side(bh, nB), v: 2 };
     localStorage.setItem('gp.calib', JSON.stringify(this.calib));
     return { ok: true };
   }
 
   analyse(f) {
     const C = this.calib;
-    const side = dot(f.rotDir, C.k) >= 0 ? 'fh' : 'bh';
+    const conf = dot(f.rotDir, C.k);
+    const side = conf >= 0 ? 'fh' : 'bh';
+    const sideSure = Math.abs(conf) > 0.3;
     const S = C[side];
+    // Aim: how far the phone's tip leans left/right at the hit, vs. your normal swing.
+    let aimRel = aimDeg(f.up, S.n) - (S.aim0 || 0);
+    if (aimRel > 180) aimRel -= 360;
+    if (aimRel < -180) aimRel += 360;
+    if (this.flipAim) aimRel = -aimRel;
+    const aim = Math.abs(aimRel) < 8 ? 0 : clamp((aimRel - Math.sign(aimRel) * 8) / 25);
     const face = Math.asin(clamp(dot(S.n, f.up))) * DEG - S.face0;  // + = open (tilted back), - = closed
     const path = f.pathDeg - S.path0;
     let spin = 0;
@@ -158,6 +172,15 @@ export class Motion {
     const sidespin = Math.abs(ssRaw) > 260 ? clamp(ssRaw / 700) : 0;
     const ratio = 0.6 * (f.peakRot / S.rot0) + 0.4 * (f.peakAcc / S.acc0);
     const strength = clamp((ratio - 0.4) / 1.6, 0, 1);   // a normal swing ≈ 0.38, double ≈ 1
-    return { t: f.t, side, strength, spin, sidespin, face, path };
+    return { t: f.t, side, sideSure, strength, spin, sidespin, face, path, aim, aimRel: Math.round(aimRel) };
   }
+}
+
+// Lean of the phone's tip (top edge) to the right of vertical, in degrees, in the world.
+// n = the striking face normal (= forward), up = world up, both in device coordinates.
+function aimDeg(up, n) {
+  const right = [n[1] * up[2] - n[2] * up[1], n[2] * up[0] - n[0] * up[2], n[0] * up[1] - n[1] * up[0]]; // forward × up
+  let tip = [0, 1, 0];
+  if (dot(tip, up) < 0) tip = [0, -1, 0];   // phone held upside down
+  return Math.atan2(dot(tip, right), dot(tip, up)) * DEG;
 }
