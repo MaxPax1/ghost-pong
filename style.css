@@ -210,3 +210,5 @@ button.armed { background: #6bff9e; color: #04210f; animation: pulse 0.5s ease-i
 .seats.edit .seat { cursor: grab; }
 .seats .seat.pick { border-color: #6bff9e; box-shadow: 0 0 14px rgba(107,255,158,0.6); }
 .seats .seat.drag { transition: none; z-index: 3; transform: translate(-50%, -50%) scale(1.15); box-shadow: 0 6px 20px rgba(0,0,0,0.5); }
+.speed.warm { color: #ffb347; text-shadow: 0 0 24px rgba(255,140,40,0.5); }
+.speed.hot { color: #ff5a3c; text-shadow: 0 0 30px rgba(255,70,40,0.7); }

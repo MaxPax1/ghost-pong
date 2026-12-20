@@ -33,6 +33,7 @@ function learnTiming(rawDt) {
 const motion = new Motion();
 const sound = new Sound();
 motion.flipAim = settings.flipAim === 'yes';
+motion.hand = settings.hand;
 initTelemetry({ isEnabled: () => settings.data !== 'off', getName: () => settings.name || '' });
 let net = null;
 let match = null;
@@ -74,20 +75,17 @@ function shortSwing(sw) {
   return `${side} ${aim}${spin}  ${'▮'.repeat(p)}${'▯'.repeat(5 - p)}${sw.strength >= G.HARD ? ' 💥' : ''}`;
 }
 
-// How hard was this swing compared with MY usual swing? Everyone swings differently, so a
-// fixed level would always reward hard swingers. +1 clearly harder than usual, -1 clearly softer.
-const recentStr = (() => { try { return JSON.parse(localStorage.getItem('gp.str') || '[]').filter(Number.isFinite).slice(-20); } catch { return []; } })();
-function swingPower(st) {
-  if (!Number.isFinite(st)) return 0;
-  if (recentStr.length && !localStorage.getItem('gp.str')) recentStr.length = 0;   // recalibrated
-  const sorted = recentStr.slice().sort((a, b) => a - b);
-  const med = sorted.length >= 5 ? sorted[sorted.length >> 1] : 0.5;
-  recentStr.push(st); if (recentStr.length > 20) recentStr.shift();
-  localStorage.setItem('gp.str', JSON.stringify(recentStr.map((v) => Math.round(v * 100) / 100)));
-  if (sorted.length < 5) return st >= G.HARD ? 1 : 0;      // still learning this player's usual swing
-  if (st >= Math.min(0.95, Math.max(med * 1.3, med + 0.12))) return 1;
-  if (st <= Math.min(med * 0.65, med - 0.12)) return -1;
-  return 0;
+// Is this swing harder than MY usual swing (for a smash)? Paddle speed is real km/h, but people
+// swing very differently, so the smash bar is "clearly harder than you normally hit".
+const kmhTxt = (k) => `${Number(k || 0).toFixed(1)} km/h`;
+const recentKmh = (() => { try { return JSON.parse(localStorage.getItem('gp.kmh') || '[]').filter(Number.isFinite).slice(-20); } catch { return []; } })();
+function isHard(kmh) {
+  if (!Number.isFinite(kmh)) return false;
+  const sorted = recentKmh.slice().sort((a, b) => a - b);
+  const med = sorted.length >= 5 ? sorted[sorted.length >> 1] : 34;
+  recentKmh.push(kmh); if (recentKmh.length > 20) recentKmh.shift();
+  localStorage.setItem('gp.kmh', JSON.stringify(recentKmh.map((v) => Math.round(v * 10) / 10)));
+  return kmh >= Math.max(25, med * 1.15);
 }
 
 // ---------- swing routing ----------
@@ -112,7 +110,7 @@ window.addEventListener('keydown', (e) => {
   const b = match?.ball;
   onSwing({
     t: performance.now(), side: k[0], sideSure: true, spin: k[1], sidespin: 0, aim: kbAim,
-    strength: e.shiftKey ? 0.9 : 0.5,
+    strength: e.shiftKey ? 0.9 : 0.5, kmh: e.shiftKey ? 55 : 32,
     face: b ? -30 * (b.spin || 0) : 0, path: 0,
   });
 });
@@ -152,11 +150,11 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { sound.resume(); if (wakeLock) keepAwake(); }
 });
 
-const needsCalibration = () => motion.hasSensor && (!motion.calib || (motion.calib.v || 1) < 3);
+const needsCalibration = () => false;   // calibration is optional: the phone learns your strokes while you play
 
 function updateMenuNote() {
   $('#menu-note').textContent = !motion.hasSensor ? 'No motion sensor found: keyboard mode (see the bottom of the screen).'
-    : needsCalibration() ? '🎯 First a quick calibration (20 seconds)' : '✓ Calibrated';
+    : motion.side.learning ? '✓ Ready · your first ~10 hits teach the phone your forehand & backhand' : '✓ Ready';
 }
 
 // ---------- menu ----------
@@ -191,6 +189,7 @@ function renderSettings() {
       b.onclick = () => {
         settings[key] = b.dataset.value; saveSettings();
         motion.flipAim = settings.flipAim === 'yes';
+        if (key === 'hand' && motion.hand !== settings.hand) { motion.hand = settings.hand; motion.side.reset(); }   // relearn the strokes
         renderSettings();
       };
     });
@@ -208,7 +207,8 @@ $('#test-right').onclick = () => sound.testBall(1);
 $('#test-top').onclick = () => sound.testBall(0, 0.8);
 $('#test-back').onclick = () => sound.testBall(0, -0.8);
 $('#test-sitter').onclick = () => sound.testBall(0.6, 0, { sitter: true });
-$('#test-smash').onclick = () => sound.testBall(-0.6, 0, { smash: true, speed: 9 });
+$('#test-smash').onclick = () => sound.testBall(-0.6, 0, { smash: true, speed: 105 });
+$('#test-fast').onclick = () => sound.testBall(0.6, 0, { speed: 85 });
 let lastCount = 0;
 setInterval(() => {
   const c = motion.count || 0, rate = c - lastCount; lastCount = c;
@@ -726,9 +726,8 @@ class Match {
     const el = $('#speed');
     if (sp == null) { el.innerHTML = ''; el.className = 'speed'; this.shownSpeed = null; return; }
     const up = this.shownSpeed != null && sp > this.shownSpeed;
-    sp = Math.round(sp);
-    el.innerHTML = `${sp}<small>SPEED</small>`;
-    el.className = 'speed ' + kind;
+    el.innerHTML = `${Number(sp).toFixed(1)}<small>KM/H</small>`;
+    el.className = 'speed ' + (kind || (sp >= 90 ? 'hot' : sp >= 60 ? 'warm' : ''));
     if (up || kind === 'smash') { void el.offsetWidth; el.classList.add('up'); }
     this.shownSpeed = sp;
   }
@@ -783,29 +782,36 @@ class Match {
       const to = this.pickTarget(sw);
       if (to == null) return 'no-target';
       this.hideFail();
-      this.launch(G.makeShot(sw, { speed: 1, base: 1, tableF: this.tableF, serve: true }), to, sw.t, null);
+      this.launch(G.makeShot(sw, { ...G.nextBall(null, null, sw.kmh), tableF: this.tableF, serve: true }), to, sw.t, null);
       return 'serve';
     }
     const b = this.ball;
     if (this.phase === 'rally' && b && b.to === this.me && !b.done) {
       const hw = G.halfWindow(b, this.cfg.difficulty);
-      if (sw.t < b.arrive + timing.offset - hw - 450) return 'warmup';   // a warm-up swing, ignore
+      if (sw.t < b.arrive + timing.offset - hw - 900) return 'warmup';   // long before the ball: ignore
       const j = G.judge(b, sw, { hand: settings.hand, spinRules: this.cfg.spinRules, difficulty: this.cfg.difficulty, offset: timing.offset });
-      learnTiming(sw.t - b.arrive);
+      const need = b.sitter ? null : G.requiredStroke(b.x, settings.hand);
+      if (!j.ok && j.msg !== 'TOO LATE') {
+        // Early or wrong side: not over yet. Preparing, winding up, a backswing: all free.
+        // Only if no good swing comes before the window closes does this one count against you.
+        const inWin = j.msg !== 'TOO EARLY';
+        if (!b.cand || inWin || !b.cand.inWin) b.cand = { j, sw, inWin, need };
+        return 'held ' + j.msg;
+      }
       b.done = true;
-      if (!j.ok) {
+      learnTiming(sw.t - b.arrive);
+      if (!j.ok) {   // too late: nothing can come after this
         sound.stopIncoming(); sound.whiff();
-        const type = j.msg === 'TOO EARLY' ? 'early' : j.msg === 'TOO LATE' ? 'late' : j.msg === 'WRONG SIDE' ? 'side' : 'other';
-        this.iLost(j.msg, { type, dt: Math.round(j.dt), hw: Math.round(j.hw), need: j.need, did: sw.side, sure: sw.sideSure, t: sw.t });
+        this.iLost(j.msg, { type: 'late', dt: Math.round(j.dt), hw: Math.round(j.hw), did: sw.side, sure: sw.sideSure, t: sw.t });
         return j.msg;
       }
+      if (need) motion.learn(sw, need, 1);           // the ball's side teaches the phone your forehand/backhand
       this.rally++;
       if (this.kind === 'train') {
         this.streak++;
         if (this.streak > this.best) { this.best = this.streak; localStorage.setItem('gp.best', String(this.best)); }
       }
-      const power = swingPower(sw.strength);
-      const nb = G.nextBall(b, j.grade, power);
+      const nb = G.nextBall(b, j.grade, sw.kmh, isHard(sw.kmh));
       const shot = G.makeShot(sw, { ...nb, grade: j.grade, dt: j.dt, tableF: this.tableF });
       this.launch(shot, this.pickTarget(sw), sw.t, b);
       return shot.smash ? 'smash' : shot.sitter ? 'popped' : j.grade;
@@ -817,13 +823,11 @@ class Match {
   shotStatus(shot, inc, by) {
     const who = by === this.me ? '' : `${this.name(by)}: `;
     if (shot.serve) return ['● SERVE', '', ''];
-    if (shot.smash) return ['💥 SMASH!', `${who}+5 speed`, 'smash'];
+    if (shot.smash) return ['💥 SMASH!', `${who}${kmhTxt(shot.speed)}`, 'smash'];
     if (shot.sitter) return ['↥ POPPED UP', by === this.me ? 'not clean · they get a smash chance' : `${who}popped it up`, 'bad'];
     if (inc && inc.smash) return ['🛡 RETRIEVED!', '', 'good'];
-    const d = inc ? shot.speed - (inc.sitter ? (inc.base || 1) : (inc.speed || 1)) : 0;
-    const pw = d > (shot.grade === 'perfect' ? 1 : 0) ? ' · 💪 hard' : d < (shot.grade === 'perfect' ? 1 : 0) ? ' · 🪶 soft' : '';
-    const ds = d > 0 ? `+${d} speed` : d < 0 ? `${d} speed` : '';
-    const small = (ds + pw).replace(/^ · /, '');
+    const d = inc ? shot.speed - inc.speed : 0;
+    const small = Math.abs(d) >= 0.5 ? `${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)} km/h` : '';
     if (shot.grade === 'perfect') return ['★ PERFECT', small, 'good'];
     return ['✓ GOOD', small, 'good'];
   }
@@ -894,9 +898,17 @@ class Match {
       else if (settings.visual !== 'off') glow(b.x, clamp((now - b.hit) / (b.arrive - b.hit), 0, 1) ** 2);
       else glow(0, 0);
       // grace period: the swing is only analysed after it finishes
-      if (now > b.arrive + timing.offset + G.halfWindow(b, this.cfg.difficulty) + 350) {
+      if (now > b.arrive + timing.offset + G.halfWindow(b, this.cfg.difficulty) + 220) {
         b.done = true;
         sound.stopIncoming();
+        if (b.cand) {        // only an early / wrong-side swing came: that one counts now
+          const { j, sw, need } = b.cand;
+          sound.whiff();
+          if (j.msg === 'WRONG SIDE' && need) motion.learn(sw, need, 0.5);
+          const type = j.msg === 'TOO EARLY' ? 'early' : j.msg === 'WRONG SIDE' ? 'side' : 'other';
+          this.iLost(j.msg, { type, dt: Math.round(j.dt), hw: Math.round(j.hw), need: j.need, did: sw.side, sure: sw.sideSure, t: sw.t });
+          return;
+        }
         // was there a swing that was too soft to count?
         const w = motion.lastWeak && Math.abs(motion.lastWeak.t - b.arrive - timing.offset) < 900 ? motion.lastWeak : null;
         this.iLost('MISSED', { type: 'missed', weak: w, need: G.requiredStroke(b.x, settings.hand), t: now });
@@ -1006,6 +1018,7 @@ class Match {
     const a = Math.random();
     return {
       strength: hard ? 0.85 : train ? 0.2 + Math.random() * 0.2 : 0.3 + Math.random() * 0.25,
+      kmh: hard ? 48 + Math.random() * 10 : train ? 18 + Math.random() * 8 : (20 + Math.random() * 22) * lvl,
       spin: spin * Math.min(1, lvl),
       sidespin: !train && Math.random() < 0.15 * lvl ? (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.5) : 0,
       aim: a < 0.4 ? -0.8 : a < 0.8 ? 0.8 : 0,
@@ -1015,10 +1028,10 @@ class Match {
   botRespond(o) {
     const lvl = { easy: 1.5, normal: 1, hard: 0.6 }[settings.bot] || 1;
     if (this.kind !== 'train') {
-      const sp = o.sitter ? 1 : (o.speed || 1);
-      const missP = o.sitter ? 0.02 : clamp((0.03 + 0.03 * (sp - 1) + (o.smash ? 0.3 : 0)) * lvl, 0, 0.85);
+      const sp = o.sitter ? 20 : (o.speed || 20);
+      const missP = o.sitter ? 0.02 : clamp((0.02 + 0.005 * Math.max(0, sp - 30) + (o.smash ? 0.3 : 0)) * lvl, 0, 0.85);
       if (Math.random() < missP) {
-        const why = o.smash ? 'your smash was too much' : sp >= 6 ? `cracked at speed ${sp}` : 'missed';
+        const why = o.smash ? 'your smash was too much' : sp >= 60 ? `cracked at ${kmhTxt(sp)}` : 'missed';
         this.later(() => { if (this.ball === o) this.applyLost(1, why, { type: 'other', bot: why }); }, o.flight + 250);
         return;
       }
@@ -1032,15 +1045,15 @@ class Match {
       hard = o.sitter && Math.random() < 0.85 / lvl;
     }
     const sw = this.botSwing(hard);
-    const power = o.sitter ? (hard ? 1 : 0) : this.kind === 'train' ? 0 : (Math.random() < 0.2 ? 1 : Math.random() < 0.1 ? -1 : 0);
-    const nb = G.nextBall(o, gr, power);
+    const nb = G.nextBall(o, gr, sw.kmh, hard);
     const shot = G.makeShot(sw, { ...nb, grade: gr, tableF: this.tableF });
     this.later(() => { if (this.ball === o) this.incomingShot(1, 0, shot, o.arrive); }, Math.max(0, o.arrive - performance.now() - 50));
   }
 
   botServe() {
     if (this.phase !== 'serve' || this.server !== 1) return;
-    this.incomingShot(1, 0, G.makeShot(this.botSwing(), { speed: 1, base: 1, tableF: this.tableF, serve: true }), performance.now() + 200);
+    const bs = this.botSwing();
+    this.incomingShot(1, 0, G.makeShot(bs, { ...G.nextBall(null, null, bs.kmh), tableF: this.tableF, serve: true }), performance.now() + 200);
   }
 
   // ---- network ----
@@ -1135,7 +1148,7 @@ function openReview() {
   const chip = (v, l) => `<div class="chip"><b>${v}</b><span>${l}</span></div>`;
   $('#rv-sum').innerHTML = [
     chip(`${s.won}–${s.lost}`, 'POINTS'), chip(`★ ${s.perfect}`, 'PERFECT'), chip(`✓ ${s.good}`, 'GOOD'), chip(`↥ ${s.popped}`, 'POPPED UP'),
-    chip(`💥 ${s.smash}`, 'SMASHES'), chip(s.top, 'TOP SPEED'),
+    chip(`💥 ${s.smash}`, 'SMASHES'), chip(Number(s.top).toFixed(1), 'TOP KM/H'),
     s.fails.early ? chip(s.fails.early, 'TOO EARLY') : '', s.fails.late ? chip(s.fails.late, 'TOO LATE') : '',
     s.fails.side ? chip(s.fails.side, 'WRONG SIDE') : '', s.fails.missed ? chip(s.fails.missed, 'NO SWING') : '',
     Math.abs(s.avgDt) > 25 ? chip(`${Math.abs(s.avgDt)}ms`, s.avgDt > 0 ? 'YOU HIT LATE' : 'YOU HIT EARLY') : '',
@@ -1163,7 +1176,7 @@ function playPoint(i) {
   $('#rv-points').querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   view.ball = null; view.bursts = []; view.center = null; view.speed = null;
   const name = (k) => (k === m.me ? 'YOU' : m.players[k].name);
-  const chipFor = (s) => { const [ic] = shotIcon(s); return `${s.from === m.me ? 'YOU' : esc(name(s.from)).slice(0, 6)} ${ic}${s.sitter ? '' : s.speed}`; };
+  const chipFor = (s) => { const [ic] = shotIcon(s); return `${s.from === m.me ? 'YOU' : esc(name(s.from)).slice(0, 6)} ${ic}${s.sitter ? '' : Math.round(s.speed)}`; };
   const renderCard = (k, end) => {
     const shots = p.shots.map((s, j) => `<span class="${j === k ? 'now' : ''}">${chipFor(s)}</span>`).join('');
     let endHtml = '';
@@ -1215,3 +1228,6 @@ setInterval(() => {
   if (match?.kind === 'net' && net) el.textContent = net.isHost ? `host · ${match.n} players` : (net.rtt != null ? `link ${Math.round(net.rtt)}ms` : 'syncing…');
   else el.textContent = match ? (match.kind === 'train' ? 'training' : 'vs bot') : '';
 }, 1000);
+
+// test hook (only with ?debug in the address)
+if (location.search.includes('debug')) window.__gp = { get match() { return match; }, motion, G, onSwing };

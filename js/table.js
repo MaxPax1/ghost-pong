@@ -73,7 +73,7 @@ export class TableView {
 
     // speed in the middle of the table
     const b = this.ball;
-    const label = this.center || (b ? (b.sitter ? '💥' : String(b.speed || 1)) : this.speed != null ? String(this.speed) : '');
+    const label = this.center || (b ? (b.sitter ? '💥' : String(Math.round(b.speed || 0))) : this.speed != null ? String(this.speed) : '');
     if (label) {
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillStyle = b?.smash ? COL.smash : b?.sitter ? COL.sitter : 'rgba(232,237,242,.9)';

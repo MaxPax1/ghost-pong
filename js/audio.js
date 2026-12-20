@@ -195,16 +195,18 @@ export class Sound {
 
     if (b.smash) this._roar(start, t1, p, list);
 
-    // Countdown at ONE fixed tempo, whatever the speed:  TOK … tok … tok … PING!  -> swing on the PING.
-    // Speed only shortens the quiet flight before it. Notes rise; their pitch also tells the side.
-    const beat = 0.3;   // = BEAT in game.js
+    // Countdown:  TOK … tok … tok … PING!  -> swing on the PING. Up to 50 km/h it has one tempo
+    // (speed only shortens the quiet flight before it); faster balls speed the count-in up too.
+    // Notes rise; their pitch also tells the side.
+    const beat = b.beat || 0.3;   // from game.js beatFor()
     const near = this._panner(path(0.97));
     const notes = Sound.cueNotes(b.x);
+    const nd = Math.min(0.08, beat * 0.6);
     for (let k = 3; k >= 1; k--) {
       const t = t1 - k * beat;
       if (t <= now) continue;
-      if (k === 3) this.tok(t, this._panner(path(0.75)), { freq: 1050, gain: 1.4, decay: 0.09, noise: 0.45 }, list);
-      this.note(t, near, notes[3 - k], 0.3 + 0.1 * (3 - k), 0.08, list);
+      if (k === 3) this.tok(t, this._panner(path(0.75)), { freq: 1050, gain: 1.4, decay: Math.min(0.09, beat * 0.5), noise: 0.45 }, list);
+      this.note(t, near, notes[3 - k], 0.3 + 0.1 * (3 - k), nd, list);
     }
     if (t1 > now - 0.02) this.note(Math.max(t1, now), near, notes[3], 1.0, 0.4, list, true); // bright: HIT NOW
   }
@@ -235,10 +237,11 @@ export class Sound {
     const v = ctx.createOscillator(); v.frequency.value = 4; const vg = ctx.createGain(); vg.gain.value = 8;
     v.connect(vg); vg.connect(h.frequency);
     const hg = ctx.createGain();
-    hg.gain.setValueAtTime(0.0001, start); hg.gain.linearRampToValueAtTime(0.06, start + 0.4); hg.gain.linearRampToValueAtTime(0.0001, t1 - 0.9);
+    const hEnd = Math.max(start + 0.1, t1 - 3 * beat);
+    hg.gain.setValueAtTime(0.0001, start); hg.gain.linearRampToValueAtTime(0.06, Math.min(start + 0.4, (start + hEnd) / 2)); hg.gain.linearRampToValueAtTime(0.0001, hEnd);
     h.connect(hg); hg.connect(p); h.start(start); h.stop(t1); v.start(start); v.stop(t1);
     list.push(h, v);
-    const beat = 0.3, near = this._panner(path(0.97));
+    const beat = b.beat || 0.3, near = this._panner(path(0.97));
     // rising whoosh across the count-in
     const rs = Math.max(now, t1 - 3 * beat - 0.1);
     const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
@@ -296,8 +299,10 @@ export class Sound {
   // Sound test: a full ball to one side (x: -1 left, +1 right).
   testBall(x, spin = 0, extra = {}) {
     const now = performance.now() + this.latency;
-    const flight = extra.smash ? 1200 : 1900;
-    this.playIncoming({ hit: now + 100, arrive: now + 100 + flight, x, x0: 0, spin, sidespin: 0, strength: 0.5, ...extra });
+    const kmh = extra.speed || (extra.smash ? 100 : 25);
+    const beat = kmh <= 50 ? 0.3 : Math.max(0.1, 0.3 * 50 / kmh);
+    const flight = Math.round(Math.max(120, kmh >= 50 ? 0 : 1000 * (50 - kmh) / 35) + 3 * beat * 1000);
+    this.playIncoming({ hit: now + 100, arrive: now + 100 + flight, x, x0: 0, spin, sidespin: 0, strength: 0.5, beat, ...extra, speed: kmh });
   }
 
   stopIncoming() {

@@ -5,30 +5,46 @@
 export const TABLE_F = { short: 0.85, normal: 1, long: 1.2 };
 const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
 
-const WINDOW = { easy: 340, normal: 240, hard: 160 };   // half-width of the hit window at speed 1, ms
+const WINDOW = { easy: 340, normal: 240, hard: 160 };   // half-width of the hit window for a slow ball, ms
 
-// ---- SPEED: the one skill layer ----
-// Every ball has a speed (1, 2, 3 … no cap). Perfect hit: +1. Good: stays.
-// "Just made it" (very early/late but still in): the ball POPS UP. The other player gets a
-// SMASH CHANCE: swing hard on it and it's a smash (speed +5). Speed stacks for everyone.
-// A popped-up ball flies at the rally's speed like any other ball: it never slows the game.
-// The count-in (tok · tok · tok · PING) always has the same tempo. Speed only shortens the
-// quiet part of the flight BEFORE the count-in.
-export const BEAT = 0.3;                              // seconds per count-in beat, never changes
-export const COUNT_IN = 3 * BEAT * 1000;              // ms from the first tok to the PING
-const LEAD = 1000;                                    // ms of flight before the count-in at speed 1
-const MIN_LEAD = 200;
-export const HARD = 0.6;                              // swing strength that counts as a smash
+// ---- SPEED: real km/h ----
+// The phone measures how fast your paddle (phone) moves: turning speed x arm length.
+// Ball speed = 1.25 x your paddle speed + 30% of the incoming ball's speed (a fast ball
+// comes back faster, like a real bounce), x1.08 for perfect timing, x0.95 for good.
+// "Just made it" (very early/late but still in): the ball POPS UP and the other player gets a
+// SMASH CHANCE: swing harder than you usually do and it's a smash (x1.5).
+// Sound: TOK · tok · tok · PING. Below 50 km/h the quiet flight before the count-in gets
+// shorter as the ball gets faster; above 50 km/h the count-in itself speeds up.
+export const BEAT = 0.3;                              // seconds per count-in beat for balls up to 50 km/h
+const SLOW = 15, FAST = 50;                           // km/h
+const LEAD = 1000;                                    // ms of quiet flight before the count-in at 15 km/h
+export const ARM = 0.55;                              // m, from the turning point to the phone
+export const kmhFromRot = (degPerSec) => (degPerSec * Math.PI / 180) * ARM * 3.6;
+export const HARD = 0.6;                              // (bot) swing strength that counts as hard
+const r1 = (v) => Math.round(v * 10) / 10;
 
-export function flightFor(speed, tableF = 1) {
-  return Math.round(Math.max(MIN_LEAD, LEAD * tableF * Math.pow(0.86, Math.max(0, speed - 1))) + COUNT_IN);
+// seconds per count-in beat for a ball of this speed
+export function beatFor(kmh) {
+  const k = Math.max(SLOW, kmh || SLOW);
+  return k <= FAST ? BEAT : Math.max(0.1, BEAT * FAST / k);
 }
 
-// The window narrows a little as speed climbs, so rallies end one day (never below 60%).
-// A smash is a bit harder to return still.
+export function flightFor(kmh, tableF = 1) {
+  const k = Math.max(SLOW, kmh || SLOW);
+  // never less than 120 ms before the first tok: time for the ball to reach the other phone
+  const lead = Math.max(120, k >= FAST ? 0 : LEAD * tableF * (FAST - k) / (FAST - SLOW));
+  return Math.round(lead + 3 * beatFor(k) * 1000);
+}
+
+// The window narrows as the ball gets faster (it follows the count-in tempo), never below 45%.
+// A smash is a bit harder to return still. A smash chance is wide open.
 export function halfWindow(ball, difficulty = 'easy') {
-  const sp = ball.sitter ? 1 : (ball.speed || 1);
-  return (WINDOW[difficulty] || WINDOW.easy) * Math.max(0.6, 1 - 0.03 * (sp - 1)) * (ball.smash ? 0.8 : 1);
+  const W = WINDOW[difficulty] || WINDOW.easy;
+  if (ball.sitter) return W;
+  const k = Math.max(SLOW, ball.speed || SLOW);
+  const lead = clamp((k - SLOW) / (FAST - SLOW), 0, 1);
+  const f = Math.max(0.45, (1 - 0.25 * lead) * Math.pow(beatFor(k) / BEAT, 0.6));
+  return W * f * (ball.smash ? 0.85 : 1);
 }
 
 export function grade(dt, hw) {
@@ -36,30 +52,26 @@ export function grade(dt, hw) {
   return r <= 0.35 ? 'perfect' : r <= 0.75 ? 'good' : 'scraped';
 }
 
-// What the next ball looks like after hitting `inc` (null = a serve) with grade `gr`.
-// base = the rally speed (a sitter keeps the speed it interrupted).
-// power: how hard this swing was compared with the player's OWN usual swing:
-// +1 harder than usual (ball +1 faster), -1 softer (ball 1 slower), 0 normal.
-export function nextBall(inc, gr, power = 0) {
-  if (!inc) return { speed: 1, base: 1 };
-  power = Number.isInteger(power) ? Math.max(-1, Math.min(1, power)) : 0;
-  const base = Math.max(1, Math.round(inc.sitter ? (inc.base || 1) : (inc.speed || 1)));
-  if (gr === 'scraped') return { speed: base, base, sitter: true };            // popped up
-  if (inc.sitter && power > 0) {
-    const sp = base + 5 + (gr === 'perfect' ? 1 : 0);
-    return { speed: sp, base: sp, smash: true };
-  }
-  const sp = Math.max(1, base + (gr === 'perfect' ? 1 : 0) + power);
-  return { speed: sp, base: sp };
+// What the next ball looks like. inc = the ball being returned (null = a serve),
+// gr = timing grade, paddle = paddle speed in km/h, hard = harder than this player usually swings.
+export function nextBall(inc, gr, paddle = 30, hard = false) {
+  paddle = Number.isFinite(paddle) ? Math.max(5, Math.min(110, paddle)) : 30;
+  if (!inc) return { speed: r1(Math.max(SLOW, Math.min(45, 0.7 * paddle))) };
+  const incK = Number.isFinite(inc.speed) ? inc.speed : 20;
+  if (gr === 'scraped') return { speed: r1(Math.max(SLOW, incK * 0.85)), sitter: true };   // popped up
+  let k = (1.25 * paddle + 0.3 * incK) * (gr === 'perfect' ? 1.08 : 0.95) + 1;
+  const smash = !!(inc.sitter && hard);
+  if (smash) k *= 1.5;
+  return { speed: r1(Math.max(10, Math.min(160, k))), smash };
 }
 
 // Turn a swing into a shot. The hitter decides the side by aiming (pointing the tip).
-export function makeShot(sw, { speed = 1, base = speed, sitter = false, smash = false, tableF = 1, serve = false, grade: gr = null, dt = null } = {}) {
+export function makeShot(sw, { speed = 20, sitter = false, smash = false, tableF = 1, serve = false, grade: gr = null, dt = null } = {}) {
   // the hitter's right is the receiver's left (they face each other)
   const x = sitter || smash ? clamp(-(sw.aim || 0)) : clamp(-(sw.aim || 0) + 0.3 * (sw.sidespin || 0));
   const flight = flightFor(speed, tableF);
   return {
-    speed, base, flight, x,
+    speed, flight, beat: beatFor(speed), x, paddle: sw.kmh == null ? null : r1(sw.kmh),
     spin: sitter || smash ? 0 : (sw.spin || 0), sidespin: sitter || smash ? 0 : (sw.sidespin || 0),
     strength: sw.strength, smash, sitter, serve, grade: gr, dt: dt == null ? null : Math.round(dt),
   };
