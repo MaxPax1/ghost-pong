@@ -264,14 +264,25 @@ function isRecovery(f) {
   return false;
 }
 
+// Tap the button, then swing: only that one swing is recorded.
+function calArm() {
+  if (!cal) return;
+  clearTimeout(cal.armT);
+  cal.armed = false; cal.read = '';
+  renderCal();
+  // a short moment so the tap itself isn't read as a movement
+  cal.armT = setTimeout(() => {
+    if (!cal) return;
+    cal.armed = true; haptic(); renderCal();
+    cal.armT = setTimeout(() => { if (cal?.armed) { cal.armed = false; cal.read = 'no swing seen · tap again'; renderCal(); } }, 7000);
+  }, 250);
+}
+
 function calRecord(f) {
-  if (!cal) return false;
+  if (!cal || !cal.armed) return false;
   if (isRecovery(f)) return false;   // not counted, no tick
+  cal.armed = false; clearTimeout(cal.armT);
   sound.calTick(); haptic();
-  // short pause before the next swing counts (the swing back is ignored)
-  cal.wait = true;
-  clearTimeout(cal.waitT);
-  cal.waitT = setTimeout(() => { if (cal) { cal.wait = false; renderCal(); } }, 1000);
   if (cal.stage === 'fh' || cal.stage === 'bh') {
     cal[cal.stage].push(f);
     cal.read = '✓';
@@ -313,7 +324,7 @@ function calUndo() {
     track('lab_undo', { label: last.label });
   }
   cal.read = '↶';
-  cal.wait = false;
+  cal.armed = false;
   renderCal();
 }
 
@@ -333,8 +344,8 @@ function renderCal() {
     btns.innerHTML = list.map(([id, label, cls]) => `<button id="${id}" class="${cls || ''}">${label}</button>`).join('');
     list.forEach(([id, , , fn]) => { $('#' + id).onclick = fn; });
   };
-  const live = cal.stage === 'fh' || cal.stage === 'bh' || cal.stage === 'adv';
-  $('#cal-read').textContent = live && cal.wait ? `${cal.read || '✓'}  · wait…` : live && cal.read ? `${cal.read}  · go!` : (cal.read || '');
+  $('#cal-read').textContent = cal.read || '';
+  const swingBtn = ['cal-arm', cal.armed ? 'Swing now!' : 'Tap, then swing', cal.armed ? 'big armed' : 'big', calArm];
   if (!motion.hasSensor) {
     $('#cal-level').textContent = 'CALIBRATE'; $('#cal-prog').textContent = '';
     setArt('none', bigTick(false)); step.textContent = 'No motion sensor here. Keyboard mode needs no calibration.';
@@ -357,7 +368,7 @@ function renderCal() {
       setArt(cal.stage, swingArt({ stroke: cal.stage, hand }));
       step.textContent = cal.stage === 'fh' ? 'Forehand × 3' : 'Backhand × 3';
       dots.textContent = dotsOf(cal[cal.stage].length, 3);
-      buttons([['cal-re', 'Start over', 'ghost', startCalibration], ['cal-undo', '↶ Undo', 'ghost', calUndo]]);
+      buttons([['cal-undo', '↶ Undo', 'ghost', calUndo], swingBtn]);
       break;
     case 'done':
       $('#cal-prog').textContent = '✓';
@@ -380,9 +391,9 @@ function renderCal() {
       step.textContent = `${txt} × ${ADV_REPS}`;
       dots.textContent = dotsOf(cal.n, ADV_REPS);
       buttons([
-        ['cal-undo', '↶ Undo', 'ghost', calUndo],
-        ['cal-skip', 'Skip', 'ghost', () => { cal.i++; cal.n = 0; if (cal.i >= ADV_TASKS.length) finishAdvanced(); renderCal(); }],
-        ['cal-fin', 'Finish', '', () => { finishAdvanced(); renderCal(); }],
+        ['cal-undo', '↶', 'ghost', calUndo],
+        ['cal-skip', 'Skip', 'ghost', () => { cal.i++; cal.n = 0; cal.armed = false; if (cal.i >= ADV_TASKS.length) finishAdvanced(); renderCal(); }],
+        swingBtn,
       ]);
       break;
     }
@@ -399,6 +410,8 @@ function renderCal() {
 }
 
 function exitCalibration() {
+  if (cal?.stage === 'adv') finishAdvanced();
+  if (cal) { cal.armed = false; clearTimeout(cal.armT); }
   motion.recorder = null;
   const next = afterCalib; afterCalib = null;
   if (next && !needsCalibration()) next(); else { show('s-menu'); updateMenuNote(); }

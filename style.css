@@ -189,3 +189,5 @@ canvas.table { width: 100%; max-width: 440px; flex: 1 1 auto; min-height: 170px;
 button.leave { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 12px; min-width: 0; width: 44px; height: 44px; padding: 0; border-radius: 22px; z-index: 6; font-size: 18px; }
 .failcard { padding: 8px 12px; gap: 6px; }
 #btn-flag { background: transparent; color: var(--dim); font-size: 13px; padding: 4px 10px; }
+button.armed { background: #6bff9e; color: #04210f; animation: pulse 0.5s ease-in-out infinite alternate; }
+#cal-btns button.ghost { flex: 0 0 auto; min-width: 64px; }
