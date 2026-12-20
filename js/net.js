@@ -53,12 +53,25 @@ export class Net {
     return new Promise((resolve, reject) => {
       let done = false;
       const fail = (e) => { if (!done) { done = true; reject(e); } };
+      this.steps = { server: null, room: null, link: null, ice: '' };
       this.peer = new window.Peer();
-      this.peer.on('error', fail);
+      this.peer.on('error', (e) => { if (e?.type === 'peer-unavailable') this.steps.room = false; if (this.steps.server === null) this.steps.server = false; fail(e); });
       this.peer.on('open', (id) => {
         this.myId = id;
+        this.steps.server = true;
         const c = this.peer.connect(PREFIX + code, { reliable: true });
-        c.on('open', () => { this.hostConn = c; this._startSync(); done = true; resolve(); });
+        // watch the direct phone-to-phone link (this is what fails on some mobile networks)
+        const watchIce = () => {
+          const pc = c.peerConnection;
+          if (!pc) { setTimeout(watchIce, 200); return; }
+          pc.addEventListener('iceconnectionstatechange', () => {
+            this.steps.ice = pc.iceConnectionState;
+            if (pc.iceConnectionState !== 'new') this.steps.room = true;   // the host answered: the room exists
+            if (pc.iceConnectionState === 'failed') { this.steps.link = false; fail({ type: 'link-failed' }); }
+          });
+        };
+        watchIce();
+        c.on('open', () => { this.steps.room = true; this.steps.link = true; this.hostConn = c; this._startSync(); done = true; resolve(); });
         c.on('data', (d) => this._fromHost(d));
         const gone = () => { if (!this.closed) { this.closed = true; this.onClosed?.(); } };
         c.on('close', gone);

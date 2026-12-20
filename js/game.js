@@ -9,7 +9,7 @@ const WINDOW = { easy: 340, normal: 240, hard: 160 };   // half-width of the hit
 
 // ---- SPEED: the one skill layer ----
 // Every ball has a speed (1, 2, 3 … no cap). Perfect hit: +1. Good: stays. Scraped (just in
-// the window): -1. A hard swing adds +1 on top. Speed stacks for BOTH players.
+// the window): -1. Speed stacks for BOTH players. That's the whole skill layer.
 // The count-in (tok · tok · tok · PING) always has the same tempo. Speed only shortens the
 // quiet part of the flight BEFORE the count-in.
 export const BEAT = 0.3;                              // seconds per count-in beat, never changes
@@ -32,10 +32,8 @@ export function grade(dt, hw) {
   return r <= 0.35 ? 'perfect' : r <= 0.75 ? 'good' : 'scraped';
 }
 
-export const HARD = 0.75;
-export function nextSpeed(incSpeed, gr, strength = 0) {
-  let sp = incSpeed == null ? 1 : incSpeed + (gr === 'perfect' ? 1 : gr === 'scraped' ? -1 : 0);
-  if (strength > HARD) sp += 1;
+export function nextSpeed(incSpeed, gr) {
+  const sp = incSpeed == null ? 1 : incSpeed + (gr === 'perfect' ? 1 : gr === 'scraped' ? -1 : 0);
   return Math.max(1, sp);
 }
 
@@ -46,7 +44,7 @@ export function makeShot(sw, { speed = 1, tableF = 1, serve = false } = {}) {
   return {
     speed, flight: flightFor(speed, tableF), x,
     spin: sw.spin || 0, sidespin: sw.sidespin || 0, strength: sw.strength,
-    smash: !serve && sw.strength > HARD, serve,
+    smash: false, serve,
   };
 }
 

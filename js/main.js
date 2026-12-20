@@ -403,7 +403,12 @@ $('#btn-join-go').onclick = async () => {
     n.toHost({ type: 'hello', name: myName($('#join-name')) });
     $('#join-status').textContent = 'Joined! Waiting for the host to start…';
   } catch (e) {
-    $('#join-status').textContent = e?.type === 'peer-unavailable' ? 'No room with that code.' : 'Could not connect. Try the same Wi-Fi or a hotspot.';
+    const st = n.steps || {};
+    const mark = (v) => (v === true ? '✓' : v === false ? '✗' : '…');
+    const diag = `server ${mark(st.server)} · room ${mark(st.room)} · phone link ${mark(st.link)}${st.ice ? ` (${st.ice})` : ''}${e?.type ? ` · ${e.type}` : ''}`;
+    $('#join-status').textContent = e?.type === 'peer-unavailable' ? 'No room with that code. Check the 4 letters, and the host must keep the app open.'
+      : st.server !== true ? `Can't reach the game server. Check your internet. [${diag}]`
+      : `Found the room but the phones can't link up. Try the same Wi-Fi, or one phone's hotspot. [${diag}]`;
     $('#btn-join-go').disabled = false;
     n.close(); if (net === n) net = null;
   }
@@ -563,10 +568,9 @@ class Match {
         this.streak++;
         if (this.streak > this.best) { this.best = this.streak; localStorage.setItem('gp.best', String(this.best)); }
       }
-      const speed = G.nextSpeed(b.speed || 1, j.grade, sw.strength);
+      const speed = G.nextSpeed(b.speed || 1, j.grade);
       const shot = G.makeShot(sw, { speed, tableF: this.tableF });
       const t = G.gradeText(j.grade, speed);
-      if (shot.smash) t.big = 'SMASH! ' + t.big;
       this.launch(shot, this.pickTarget(sw), sw.t, t);
     }
   }
@@ -686,7 +690,7 @@ class Match {
     if (!train || Math.random() < 0.25) spin = r < 0.4 ? 0 : r < 0.7 ? 0.3 + Math.random() * 0.6 : -(0.3 + Math.random() * 0.6);
     const a = Math.random();
     return {
-      strength: train ? 0.2 + Math.random() * 0.2 : Math.random() < 0.12 * lvl ? 0.85 : 0.3 + Math.random() * 0.3,
+      strength: train ? 0.2 + Math.random() * 0.2 : 0.3 + Math.random() * 0.3,
       spin: spin * Math.min(1, lvl),
       sidespin: !train && Math.random() < 0.15 * lvl ? (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.5) : 0,
       aim: a < 0.4 ? -0.8 : a < 0.8 ? 0.8 : 0,
@@ -697,9 +701,9 @@ class Match {
     if (this.kind !== 'train') {
       const lvl = { easy: 1.5, normal: 1, hard: 0.6 }[settings.bot] || 1;
       const sp = o.speed || 1;
-      const missP = clamp((0.03 + 0.03 * (sp - 1) + (o.smash ? 0.08 : 0)) * lvl, 0, 0.8);
+      const missP = clamp((0.03 + 0.03 * (sp - 1)) * lvl, 0, 0.8);
       if (Math.random() < missP) {
-        const why = sp >= 6 ? `Bot cracked at speed ${sp}` : o.smash ? 'Bot missed your smash' : 'Bot missed';
+        const why = sp >= 6 ? `Bot cracked at speed ${sp}` : 'Bot missed';
         this.later(() => { if (this.ball === o) this.applyLost(1, why); }, o.flight + 250);
         return;
       }
@@ -711,7 +715,7 @@ class Match {
       const r = Math.random();
       gr = r < clamp(0.35 / lvl, 0.15, 0.6) ? 'perfect' : r < 0.8 ? 'good' : 'scraped';
     }
-    const shot = G.makeShot(sw, { speed: G.nextSpeed(o.speed || 1, gr, sw.strength), tableF: this.tableF });
+    const shot = G.makeShot(sw, { speed: G.nextSpeed(o.speed || 1, gr), tableF: this.tableF });
     this.later(() => { if (this.ball === o) this.incomingShot(1, 0, shot, o.arrive); }, Math.max(0, o.arrive - performance.now() - 50));
   }
 
