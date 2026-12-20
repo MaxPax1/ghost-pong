@@ -140,6 +140,7 @@ export class Sound {
     if (t0 > now - 0.15) {
       if (b.sitter) this._popUp(Math.max(t0, now), this._panner(path(0)), list);
       else this.tok(Math.max(t0, now), this._panner(path(0)), { freq: b.smash ? 900 : 1300, gain: b.smash ? 1.8 : 1.3, decay: 0.05, noise: 1.2 }, list);
+      if (b.smash) this.shatter(Math.max(t0, now), this._panner(path(0.1)), 0.8, list);
     }
     if (b.sitter) { this._sitterIncoming(b, t0, t1, path, list); return; }
 
@@ -230,6 +231,7 @@ export class Sound {
     const ctx = this.ctx, now = ctx.currentTime;
     const p = this._panner(path(0));
     const start = Math.max(t0, now);
+    const beat = b.beat || 0.3, near = this._panner(path(0.97));
     for (let i = 1; i <= 8; i++) { const u = i / 8, t = t0 + u * (t1 - t0); if (t > start) this._pos(p, path(u), t, true); }
     // lazy floating hum
     const h = ctx.createOscillator(); h.type = 'triangle';
@@ -241,7 +243,6 @@ export class Sound {
     hg.gain.setValueAtTime(0.0001, start); hg.gain.linearRampToValueAtTime(0.06, Math.min(start + 0.4, (start + hEnd) / 2)); hg.gain.linearRampToValueAtTime(0.0001, hEnd);
     h.connect(hg); hg.connect(p); h.start(start); h.stop(t1); v.start(start); v.stop(t1);
     list.push(h, v);
-    const beat = b.beat || 0.3, near = this._panner(path(0.97));
     // rising whoosh across the count-in
     const rs = Math.max(now, t1 - 3 * beat - 0.1);
     const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
@@ -299,7 +300,7 @@ export class Sound {
   // Sound test: a full ball to one side (x: -1 left, +1 right).
   testBall(x, spin = 0, extra = {}) {
     const now = performance.now() + this.latency;
-    const kmh = extra.speed || (extra.smash ? 100 : 25);
+    const kmh = extra.speed || (extra.smash ? 140 : 25);
     const beat = kmh <= 50 ? 0.3 : Math.max(0.1, 0.3 * 50 / kmh);
     const flight = Math.round(Math.max(120, kmh >= 50 ? 0 : 1000 * (50 - kmh) / 35) + 3 * beat * 1000);
     this.playIncoming({ hit: now + 100, arrive: now + 100 + flight, x, x0: 0, spin, sidespin: 0, strength: 0.5, beat, ...extra, speed: kmh });
@@ -360,6 +361,28 @@ export class Sound {
     n.connect(nf); nf.connect(ng); ng.connect(this.master); n.start(t); n.stop(t + 0.14);
     this.tok(t, this.master, { freq: 2600, gain: 1.3, decay: 0.08, noise: 1 });
     this._tone(150, 40, 0.5, 1.0, 'sine');
+    this.shatter(t, this.master, 1);
+  }
+
+  // Glass shattering: a sharp crack, then a spray of tiny shards tinkling down.
+  shatter(when, dest, gain = 1, list) {
+    const ctx = this.ctx;
+    when = Math.max(when, ctx.currentTime);
+    const n = ctx.createBufferSource(); n.buffer = this.noise;
+    const nf = ctx.createBiquadFilter(); nf.type = 'highpass'; nf.frequency.value = 2500;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, when); ng.gain.exponentialRampToValueAtTime(1.1 * gain, when + 0.003);
+    ng.gain.exponentialRampToValueAtTime(0.15 * gain, when + 0.06); ng.gain.exponentialRampToValueAtTime(0.0001, when + 0.7);
+    n.connect(nf); nf.connect(ng); ng.connect(dest); n.start(when, Math.random()); n.stop(when + 0.75);
+    list?.push(n);
+    for (let i = 0; i < 32; i++) {
+      const r = Math.random(), t = when + 0.008 + r * r * 0.6;
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 2400 + Math.random() * 7000;
+      const g = ctx.createGain(), d = 0.03 + Math.random() * 0.12, a = (0.06 + 0.22 * Math.random()) * gain * (1 - 0.7 * r);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g); g.connect(dest); o.start(t); o.stop(t + d + 0.02);
+      list?.push(o);
+    }
   }
 
   whiff() {

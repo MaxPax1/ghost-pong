@@ -207,7 +207,7 @@ $('#test-right').onclick = () => sound.testBall(1);
 $('#test-top').onclick = () => sound.testBall(0, 0.8);
 $('#test-back').onclick = () => sound.testBall(0, -0.8);
 $('#test-sitter').onclick = () => sound.testBall(0.6, 0, { sitter: true });
-$('#test-smash').onclick = () => sound.testBall(-0.6, 0, { smash: true, speed: 105 });
+$('#test-smash').onclick = () => sound.testBall(-0.6, 0, { smash: true, speed: 140 });
 $('#test-fast').onclick = () => sound.testBall(0.6, 0, { speed: 85 });
 let lastCount = 0;
 setInterval(() => {
@@ -727,7 +727,8 @@ class Match {
     if (sp == null) { el.innerHTML = ''; el.className = 'speed'; this.shownSpeed = null; return; }
     const up = this.shownSpeed != null && sp > this.shownSpeed;
     el.innerHTML = `${Number(sp).toFixed(1)}<small>KM/H</small>`;
-    el.className = 'speed ' + (kind || (sp >= 90 ? 'hot' : sp >= 60 ? 'warm' : ''));
+    // ON FIRE from 80 km/h and on every smash
+    el.className = 'speed ' + (kind || (sp >= 90 ? 'hot' : sp >= 60 ? 'warm' : '')) + (kind === 'smash' || (kind !== 'chance' && sp >= 80) ? ' fire' : '');
     if (up || kind === 'smash') { void el.offsetWidth; el.classList.add('up'); }
     this.shownSpeed = sp;
   }

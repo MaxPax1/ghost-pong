@@ -12,7 +12,8 @@ const WINDOW = { easy: 340, normal: 240, hard: 160 };   // half-width of the hit
 // Ball speed = 1.25 x your paddle speed + 30% of the incoming ball's speed (a fast ball
 // comes back faster, like a real bounce), x1.08 for perfect timing, x0.95 for good.
 // "Just made it" (very early/late but still in): the ball POPS UP and the other player gets a
-// SMASH CHANCE: swing harder than you usually do and it's a smash (x1.5).
+// SMASH CHANCE: swing harder than you usually do and it's a SMASH: deliberately unrealistic,
+// x2.2 and never under 130 km/h (the count-in is a blur).
 // Sound: TOK · tok · tok · PING. Below 50 km/h the quiet flight before the count-in gets
 // shorter as the ball gets faster; above 50 km/h the count-in itself speeds up.
 export const BEAT = 0.3;                              // seconds per count-in beat for balls up to 50 km/h
@@ -61,8 +62,8 @@ export function nextBall(inc, gr, paddle = 30, hard = false) {
   if (gr === 'scraped') return { speed: r1(Math.max(SLOW, incK * 0.85)), sitter: true };   // popped up
   let k = (1.25 * paddle + 0.3 * incK) * (gr === 'perfect' ? 1.08 : 0.95) + 1;
   const smash = !!(inc.sitter && hard);
-  if (smash) k *= 1.5;
-  return { speed: r1(Math.max(10, Math.min(160, k))), smash };
+  if (smash) k = Math.max(130, k * 2.2);
+  return { speed: r1(Math.max(10, Math.min(smash ? 220 : 160, k))), smash };
 }
 
 // Turn a swing into a shot. The hitter decides the side by aiming (pointing the tip).
