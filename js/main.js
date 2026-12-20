@@ -250,9 +250,28 @@ function startAdvanced() {
   renderCal();
 }
 
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const meanDir = (list) => { const v = [0, 1, 2].map((k) => list.reduce((s, f) => s + f.rotDir[k], 0)); const n = Math.hypot(...v) || 1; return v.map((x) => x / n); };
+
+// Is this movement the arm coming BACK after a swing (it turns the opposite way)?
+function isRecovery(f) {
+  if (cal.stage === 'fh') return cal.fh.length > 0 && dot3(f.rotDir, meanDir(cal.fh)) < 0;
+  if (cal.stage === 'bh') return dot3(f.rotDir, meanDir(cal.fh)) > 0.2 || (cal.bh.length > 0 && dot3(f.rotDir, meanDir(cal.bh)) < 0);
+  if (cal.stage === 'adv' && motion.calib) {
+    const conf = dot3(f.rotDir, motion.calib.k), want = ADV_TASKS[cal.i][1];
+    return want === 'fh' ? conf < -0.2 : conf > 0.2;
+  }
+  return false;
+}
+
 function calRecord(f) {
-  if (!cal) return;
+  if (!cal) return false;
+  if (isRecovery(f)) return false;   // not counted, no tick
   sound.calTick(); haptic();
+  // short pause before the next swing counts (the swing back is ignored)
+  cal.wait = true;
+  clearTimeout(cal.waitT);
+  cal.waitT = setTimeout(() => { if (cal) { cal.wait = false; renderCal(); } }, 1000);
   if (cal.stage === 'fh' || cal.stage === 'bh') {
     cal[cal.stage].push(f);
     cal.read = '✓';
@@ -279,6 +298,23 @@ function calRecord(f) {
     if (cal.i >= ADV_TASKS.length) finishAdvanced();
   }
   renderCal();
+  return true;
+}
+
+// Undo the last recorded swing.
+function calUndo() {
+  if (!cal) return;
+  if (cal.stage === 'fh' || cal.stage === 'bh') {
+    if (cal[cal.stage].length) cal[cal.stage].pop();
+    else if (cal.stage === 'bh' && cal.fh.length) { cal.stage = 'fh'; cal.fh.pop(); }
+  } else if (cal.stage === 'adv' && cal.res.length) {
+    const last = cal.res.pop();
+    if (cal.n > 0) cal.n--; else { cal.i = Math.max(0, cal.i - 1); cal.n = ADV_REPS - 1; }
+    track('lab_undo', { label: last.label });
+  }
+  cal.read = '↶';
+  cal.wait = false;
+  renderCal();
 }
 
 function finishAdvanced() {
@@ -297,7 +333,8 @@ function renderCal() {
     btns.innerHTML = list.map(([id, label, cls]) => `<button id="${id}" class="${cls || ''}">${label}</button>`).join('');
     list.forEach(([id, , , fn]) => { $('#' + id).onclick = fn; });
   };
-  $('#cal-read').textContent = cal.read || '';
+  const live = cal.stage === 'fh' || cal.stage === 'bh' || cal.stage === 'adv';
+  $('#cal-read').textContent = live && cal.wait ? `${cal.read || '✓'}  · wait…` : live && cal.read ? `${cal.read}  · go!` : (cal.read || '');
   if (!motion.hasSensor) {
     $('#cal-level').textContent = 'CALIBRATE'; $('#cal-prog').textContent = '';
     setArt('none', bigTick(false)); step.textContent = 'No motion sensor here. Keyboard mode needs no calibration.';
@@ -320,7 +357,7 @@ function renderCal() {
       setArt(cal.stage, swingArt({ stroke: cal.stage, hand }));
       step.textContent = cal.stage === 'fh' ? 'Forehand × 3' : 'Backhand × 3';
       dots.textContent = dotsOf(cal[cal.stage].length, 3);
-      buttons([['cal-re', 'Start over', 'ghost', startCalibration]]);
+      buttons([['cal-re', 'Start over', 'ghost', startCalibration], ['cal-undo', '↶ Undo', 'ghost', calUndo]]);
       break;
     case 'done':
       $('#cal-prog').textContent = '✓';
@@ -343,6 +380,7 @@ function renderCal() {
       step.textContent = `${txt} × ${ADV_REPS}`;
       dots.textContent = dotsOf(cal.n, ADV_REPS);
       buttons([
+        ['cal-undo', '↶ Undo', 'ghost', calUndo],
         ['cal-skip', 'Skip', 'ghost', () => { cal.i++; cal.n = 0; if (cal.i >= ADV_TASKS.length) finishAdvanced(); renderCal(); }],
         ['cal-fin', 'Finish', '', () => { finishAdvanced(); renderCal(); }],
       ]);

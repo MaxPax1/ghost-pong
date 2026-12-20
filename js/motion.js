@@ -10,7 +10,8 @@ const MIN_PEAK_ROT = 450;  // deg/s: weaker than this is a fidget, not a swing (
 const MIN_PEAK_ACC = 6;    // m/s^2
 const REC_PEAK_ROT = 250;  // while calibrating: accept soft swings too, to learn this player's range
 const REC_PEAK_ACC = 3;
-const HIST_MS = 4000;      // raw motion kept for the "flag this" button
+const HIST_MS = 4000;
+const REC_COOLDOWN = 1000; // ms after each calibration swing      // raw motion kept for the "flag this" button
 const MAX_SWING_MS = 650;
 const PRE_MS = 220;        // window before the hit used to read the swing path
 
@@ -108,7 +109,8 @@ export class Motion {
     const r2 = (v) => Math.round(v * 100) / 100;
     f.raw = this.buf.filter((s) => s.t >= peak.t - 450 && s.t <= end)
       .map((s) => [Math.round(s.t - peak.t), ...s.a.map(r2), ...s.up.map((v) => Math.round(v * 1000) / 1000), ...s.r.map(Math.round)]);
-    if (this.recorder) { this.recorder(f); return; }
+    // calibration: after a recorded swing, ignore the arm coming back for a moment
+    if (this.recorder) { if (this.recorder(f) !== false) this.cooldownUntil = Math.max(this.cooldownUntil, performance.now() + REC_COOLDOWN); return; }
     if (this.calib && this.onSwing) {
       const a = this.analyse(f);
       a.raw = f.raw;   // for play data
