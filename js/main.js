@@ -4,6 +4,8 @@ import { Net, randomCode, MAX_PLAYERS } from './net.js';
 import * as G from './game.js';
 import { initHaptics, haptic } from './haptics.js';
 import { initTelemetry, track, setRoom } from './telemetry.js';
+import { gripArt, swingArt, bigTick } from './draw.js';
+import { TableView, shotIcon, timingBarHTML } from './table.js';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -49,6 +51,10 @@ function flash(kind) {
   document.body.classList.add(kind === 'good' ? 'flash-good' : 'flash-bad');
 }
 
+function glowColor(c) {
+  for (const el of [$('#glow-left'), $('#glow-right')]) { el.classList.toggle('gold', c === 'gold'); el.classList.toggle('red', c === 'red'); }
+}
+
 function glow(x, amount) {
   const l = $('#glow-left'), r = $('#glow-right');
   if (amount <= 0) { l.style.opacity = 0; r.style.opacity = 0; return; }
@@ -58,10 +64,20 @@ function glow(x, amount) {
   r.style.opacity = (right * amount).toFixed(2);
 }
 
+// Swing in a few symbols: FH ↗ ⤴ ▮▮▮▯▯
+function shortSwing(sw) {
+  if (!sw) return '';
+  const side = sw.sideSure === false ? '?' : sw.side === 'fh' ? 'FH' : 'BH';
+  const aim = (sw.aim || 0) < -0.25 ? '↖' : (sw.aim || 0) > 0.25 ? '↗' : '↑';
+  const spin = sw.spin > 0.05 ? ' ⤴' : sw.spin < -0.05 ? ' ⤵' : '';
+  const p = Math.round(clamp(sw.strength || 0, 0, 1) * 5);
+  return `${side} ${aim}${spin}  ${'▮'.repeat(p)}${'▯'.repeat(5 - p)}${sw.strength >= G.HARD ? ' 💥' : ''}`;
+}
+
 // ---------- swing routing ----------
 function onSwing(sw) {
   if (current === 's-calib' && !motion.recorder) {
-    $('#cal-readout').textContent = G.describeSwing(sw);
+    if (cal) { cal.read = shortSwing(sw); $('#cal-read').textContent = cal.read; }
     sound.calTick(); haptic();
     return;
   }
@@ -120,11 +136,11 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { sound.resume(); if (wakeLock) keepAwake(); }
 });
 
-const needsCalibration = () => motion.hasSensor && (!motion.calib || (motion.calib.v || 1) < 2);
+const needsCalibration = () => motion.hasSensor && (!motion.calib || (motion.calib.v || 1) < 3);
 
 function updateMenuNote() {
   $('#menu-note').textContent = !motion.hasSensor ? 'No motion sensor found: keyboard mode (see the bottom of the screen).'
-    : needsCalibration() ? 'First: calibrate your swing (20 seconds).' : 'Swing calibrated ✓';
+    : needsCalibration() ? '🎯 First a quick calibration (20 seconds)' : '✓ Calibrated';
 }
 
 // ---------- menu ----------
@@ -141,7 +157,6 @@ $('#btn-join').onclick = gated(() => {
   $('#btn-join-go').disabled = false;
 });
 $('#btn-calib').onclick = () => { afterCalib = null; startCalibration(); };
-$('#btn-lab').onclick = gated(startLab);
 $('#btn-settings').onclick = () => { renderSettings(); show('s-settings'); };
 $('#btn-howto').onclick = () => show('s-howto');
 $('#btn-test').onclick = () => show('s-test');
@@ -176,6 +191,8 @@ $('#test-left').onclick = () => sound.testBall(-1);
 $('#test-right').onclick = () => sound.testBall(1);
 $('#test-top').onclick = () => sound.testBall(0, 0.8);
 $('#test-back').onclick = () => sound.testBall(0, -0.8);
+$('#test-sitter').onclick = () => sound.testBall(0.6, 0, { sitter: true });
+$('#test-smash').onclick = () => sound.testBall(-0.6, 0, { smash: true, speed: 9 });
 let lastCount = 0;
 setInterval(() => {
   const c = motion.count || 0, rate = c - lastCount; lastCount = c;
@@ -192,57 +209,19 @@ setInterval(() => {
   ].join('<br>');
 }, 1000);
 
-// ---------- calibration ----------
-let cal = null;
-function startCalibration() {
-  cal = { stage: 'fh', fh: [], bh: [] };
-  show('s-calib');
-  $('#cal-readout').textContent = '';
-  renderCal();
-  motion.recorder = (f) => {
-    if (!cal || (cal.stage !== 'fh' && cal.stage !== 'bh')) return;
-    cal[cal.stage].push(f);
-    sound.calTick(); haptic();
-    if (cal.stage === 'fh' && cal.fh.length >= 3) cal.stage = 'bh';
-    else if (cal.stage === 'bh' && cal.bh.length >= 3) {
-      const res = motion.buildCalibration(cal.fh, cal.bh);
-      const strip = (l) => l.map(({ raw, ...f }) => f);
-      track('calibration', { ok: res.ok, reason: res.reason, fh: strip(cal.fh), bh: strip(cal.bh), calib: motion.calib });
-      motion.recorder = null;
-      cal.stage = res.ok ? 'done' : 'fail';
-      cal.reason = res.reason;
-      if (res.ok) sound.win(); else sound.lose();
-    }
-    renderCal();
-  };
-}
-function renderCal() {
-  const i = $('#cal-instr'), c = $('#cal-count');
-  const prog = (n) => '●'.repeat(n) + '○'.repeat(3 - n);
-  if (!motion.hasSensor) { i.textContent = 'No motion sensor on this device. Keyboard mode needs no calibration.'; c.textContent = ''; return; }
-  if (cal.stage === 'fh') { i.textContent = 'Do 3 normal FOREHAND swings (flat, tip pointing straight up)'; c.textContent = prog(cal.fh.length); }
-  else if (cal.stage === 'bh') { i.textContent = 'Now 3 normal BACKHAND swings'; c.textContent = prog(cal.bh.length); }
-  else if (cal.stage === 'done') {
-    i.textContent = 'Calibrated ✓ Try it: lean the tip left/right to aim, brush up for topspin, chop down for backspin.';
-    c.textContent = '✓';
-  } else { i.textContent = cal.reason + ' Tap Redo.'; c.textContent = '✕'; }
-}
-$('#cal-redo').onclick = () => startCalibration();
-$('#cal-done').onclick = () => {
-  motion.recorder = null;
-  const next = afterCalib; afterCalib = null;
-  if (next && !needsCalibration()) next(); else { show('s-menu'); updateMenuNote(); }
-};
-
-// ---------- swing lab ----------
-const LAB_TASKS = [
-  ['fh-flat', 'FOREHAND, flat, tip straight up'], ['fh-top', 'FOREHAND TOPSPIN (brush upward)'], ['fh-back', 'FOREHAND BACKSPIN (chop downward)'],
-  ['bh-flat', 'BACKHAND, flat'], ['bh-top', 'BACKHAND TOPSPIN'], ['bh-back', 'BACKHAND BACKSPIN'],
-  ['fh-aimL', 'FOREHAND, lean the tip LEFT'], ['fh-aimR', 'FOREHAND, lean the tip RIGHT'],
-  ['bh-aimL', 'BACKHAND, lean the tip LEFT'], ['bh-aimR', 'BACKHAND, lean the tip RIGHT'],
-  ['fh-hard', 'FOREHAND, as HARD as you can (grip tight!)'], ['fh-soft', 'FOREHAND, very soft'],
+// ---------- calibration: quick (default, ~20 s) + optional advanced (~2 min) ----------
+const ADV_TASKS = [
+  ['fh-flat', 'fh', 'flat', 'Forehand'], ['bh-flat', 'bh', 'flat', 'Backhand'],
+  ['fh-top', 'fh', 'top', 'Forehand topspin'], ['fh-back', 'fh', 'back', 'Forehand backspin'],
+  ['bh-top', 'bh', 'top', 'Backhand topspin'], ['bh-back', 'bh', 'back', 'Backhand backspin'],
+  ['fh-aimL', 'fh', 'aimL', 'Forehand · aim left'], ['fh-aimR', 'fh', 'aimR', 'Forehand · aim right'],
+  ['bh-aimL', 'bh', 'aimL', 'Backhand · aim left'], ['bh-aimR', 'bh', 'aimR', 'Backhand · aim right'],
+  ['fh-hard', 'fh', 'hard', 'Forehand · HARD'], ['fh-soft', 'fh', 'soft', 'Forehand · soft'],
 ];
-let lab = null;
+const ADV_REPS = 2;
+const dotsOf = (n, of) => '●'.repeat(n) + '○'.repeat(Math.max(0, of - n));
+let cal = null;
+
 function labCheck(label, r) {
   if (!r) return false;
   const [side, kind] = label.split('-');
@@ -256,59 +235,137 @@ function labCheck(label, r) {
   if (kind === 'soft') return r.strength < 0.3;
   return true;
 }
-function startLab() {
-  lab = { i: 0, n: 0, data: [] };
-  show('s-lab');
-  $('#lab-summary').classList.add('hidden');
-  $('#lab-read').textContent = '';
-  renderLab();
-  motion.recorder = (f) => {
-    if (!lab || lab.i >= LAB_TASKS.length) return;
-    const [label] = LAB_TASKS[lab.i];
-    const r = motion.calib ? motion.analyse(f) : null;
-    const { raw, ...feat } = f;
-    const ok = labCheck(label, r);
-    lab.data.push({ label, ok, reading: r, feat, raw });
-    sound.calTick(); haptic();
-    $('#lab-read').textContent = `${ok ? '✅' : '❌'} ${r ? G.describeSwing(r) : ''}`;
-    if (++lab.n >= 3) { lab.i++; lab.n = 0; }
-    renderLab();
-  };
+
+function startCalibration() {
+  cal = { stage: 'grip', fh: [], bh: [], read: '' };
+  motion.recorder = null;
+  show('s-calib');
+  renderCal();
 }
-function renderLab() {
-  if (lab.i >= LAB_TASKS.length) {
-    motion.recorder = null;
-    $('#lab-task').textContent = 'All done! Tap "Share data" and send the file over.';
-    $('#lab-count').textContent = '✓';
-    const rows = LAB_TASKS.map(([l, txt]) => {
-      const d = lab.data.filter((x) => x.label === l);
-      return d.length ? `${d.filter((x) => x.ok).length}/${d.length} ${esc(txt)}` : `skipped: ${esc(txt)}`;
-    });
-    const total = lab.data.length, good = lab.data.filter((x) => x.ok).length;
-    $('#lab-summary').innerHTML = `<b>Read correctly: ${good}/${total}</b><br>` + rows.join('<br>');
-    $('#lab-summary').classList.remove('hidden');
+
+function startAdvanced() {
+  if (!motion.calib) { startCalibration(); return; }
+  cal = { stage: 'adv', i: 0, n: 0, res: [], read: '' };
+  motion.recorder = calRecord;
+  renderCal();
+}
+
+function calRecord(f) {
+  if (!cal) return;
+  sound.calTick(); haptic();
+  if (cal.stage === 'fh' || cal.stage === 'bh') {
+    cal[cal.stage].push(f);
+    cal.read = '✓';
+    if (cal.stage === 'fh' && cal.fh.length >= 3) cal.stage = 'bh';
+    else if (cal.stage === 'bh' && cal.bh.length >= 3) {
+      const res = motion.buildCalibration(cal.fh, cal.bh);
+      track('calibration', { ok: res.ok, reason: res.reason, fh: cal.fh, bh: cal.bh, calib: motion.calib, hand: settings.hand });
+      motion.recorder = null;
+      cal.stage = res.ok ? 'done' : 'fail';
+      cal.reason = res.reason;
+      cal.read = '';
+      if (res.ok) sound.win(); else sound.lose();
+    }
+  } else if (cal.stage === 'adv') {
+    const [label, , , txt] = ADV_TASKS[cal.i];
+    const r = motion.analyse(f);
+    const ok = labCheck(label, r);
+    const { raw, ...feat } = f;
+    cal.res.push({ label, ok });
+    track('lab_swing', { label, ok, reading: r, feat, raw, hand: settings.hand });
+    cal.read = `${ok ? '✓' : '✗'} ${shortSwing(r)}`;
+    void txt;
+    if (++cal.n >= ADV_REPS) { cal.i++; cal.n = 0; }
+    if (cal.i >= ADV_TASKS.length) finishAdvanced();
+  }
+  renderCal();
+}
+
+function finishAdvanced() {
+  motion.recorder = null;
+  cal.stage = 'advdone';
+  const good = cal.res.filter((x) => x.ok).length;
+  track('lab_done', { good, total: cal.res.length, res: cal.res });
+  sound.win();
+}
+
+function renderCal() {
+  const art = $('#cal-art'), step = $('#cal-step'), dots = $('#cal-dots'), btns = $('#cal-btns');
+  const hand = settings.hand;
+  const setArt = (key, html) => { if (cal.artKey !== key) { art.innerHTML = html; cal.artKey = key; } };
+  const buttons = (list) => {
+    btns.innerHTML = list.map(([id, label, cls]) => `<button id="${id}" class="${cls || ''}">${label}</button>`).join('');
+    list.forEach(([id, , , fn]) => { $('#' + id).onclick = fn; });
+  };
+  $('#cal-read').textContent = cal.read || '';
+  if (!motion.hasSensor) {
+    $('#cal-level').textContent = 'CALIBRATE'; $('#cal-prog').textContent = '';
+    setArt('none', bigTick(false)); step.textContent = 'No motion sensor here. Keyboard mode needs no calibration.';
+    dots.textContent = ''; buttons([['cal-x', 'Back', 'ghost', exitCalibration]]);
     return;
   }
-  $('#lab-task').textContent = `${lab.i + 1}/${LAB_TASKS.length}: ${LAB_TASKS[lab.i][1]}`;
-  $('#lab-count').textContent = '●'.repeat(lab.n) + '○'.repeat(3 - lab.n);
+  const quick = ['grip', 'fh', 'bh', 'done', 'fail'].includes(cal.stage);
+  $('#cal-level').textContent = quick ? 'CALIBRATE · QUICK' : 'CALIBRATE · ADVANCED';
+  switch (cal.stage) {
+    case 'grip':
+      $('#cal-prog').textContent = '1 / 3';
+      setArt('grip', gripArt());
+      step.textContent = 'Hold it like a paddle';
+      dots.textContent = '';
+      buttons([['cal-go', 'Ready', 'big', () => { cal.stage = 'fh'; motion.recorder = calRecord; renderCal(); }]]);
+      break;
+    case 'fh':
+    case 'bh':
+      $('#cal-prog').textContent = cal.stage === 'fh' ? '2 / 3' : '3 / 3';
+      setArt(cal.stage, swingArt({ stroke: cal.stage, hand }));
+      step.textContent = cal.stage === 'fh' ? 'Forehand × 3' : 'Backhand × 3';
+      dots.textContent = dotsOf(cal[cal.stage].length, 3);
+      buttons([['cal-re', 'Start over', 'ghost', startCalibration]]);
+      break;
+    case 'done':
+      $('#cal-prog').textContent = '✓';
+      setArt('done', bigTick(true));
+      step.textContent = 'Done! Try a swing';
+      dots.textContent = '';
+      buttons([['cal-adv', 'Advanced · 2 min', 'ghost', startAdvanced], ['cal-play', afterCalib ? 'Play ▶' : 'Done', 'big', exitCalibration]]);
+      break;
+    case 'fail':
+      $('#cal-prog').textContent = '';
+      setArt('fail', bigTick(false));
+      step.textContent = cal.reason || 'Try again';
+      dots.textContent = '';
+      buttons([['cal-redo', 'Redo', 'big', startCalibration]]);
+      break;
+    case 'adv': {
+      const [, stroke, kind, txt] = ADV_TASKS[cal.i];
+      $('#cal-prog').textContent = `${cal.i + 1} / ${ADV_TASKS.length}`;
+      setArt('adv' + cal.i, swingArt({ stroke, hand, kind }));
+      step.textContent = `${txt} × ${ADV_REPS}`;
+      dots.textContent = dotsOf(cal.n, ADV_REPS);
+      buttons([
+        ['cal-skip', 'Skip', 'ghost', () => { cal.i++; cal.n = 0; if (cal.i >= ADV_TASKS.length) finishAdvanced(); renderCal(); }],
+        ['cal-fin', 'Finish', '', () => { finishAdvanced(); renderCal(); }],
+      ]);
+      break;
+    }
+    case 'advdone': {
+      $('#cal-prog').textContent = '✓';
+      const good = cal.res.filter((x) => x.ok).length;
+      setArt('advdone', bigTick(true));
+      step.textContent = `Thanks! ${good}/${cal.res.length} read right`;
+      dots.textContent = '';
+      buttons([['cal-ok', afterCalib ? 'Play ▶' : 'Done', 'big', exitCalibration]]);
+      break;
+    }
+  }
 }
-$('#lab-skip').onclick = () => { if (lab && lab.i < LAB_TASKS.length) { lab.i++; lab.n = 0; renderLab(); } };
-$('#lab-share').onclick = async () => {
-  if (!lab || !lab.data.length) { $('#lab-read').textContent = 'Record some swings first.'; return; }
-  const payload = {
-    app: 'ghost-pong', v: 2, when: new Date().toISOString(), ua: navigator.userAgent,
-    hand: settings.hand, flipAim: settings.flipAim, calib: motion.calib, timing, swings: lab.data,
-  };
-  const name = `ghostpong-swings-${Date.now()}.json`;
-  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-  const file = new File([blob], name, { type: 'application/json' });
-  try {
-    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Ghost Pong swing data' }); return; }
-  } catch (e) { if (e?.name === 'AbortError') return; }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-};
+
+function exitCalibration() {
+  motion.recorder = null;
+  const next = afterCalib; afterCalib = null;
+  if (next && !needsCalibration()) next(); else { show('s-menu'); updateMenuNote(); }
+}
+$('#cal-exit').onclick = exitCalibration;
 
 // ---------- multiplayer lobby ----------
 const myName = (el) => (el.value.trim() || 'Player').slice(0, 12);
@@ -459,6 +516,8 @@ $('#btn-rematch').onclick = () => {
 // ---------- the match ----------
 // One engine for everything: kind 'train' (endless, coach serves), 'bot' (1v1 vs bot),
 // 'net' with 2 players (classic to 11) or 3-6 players (aim at people, 3 lives each).
+const FAIL_WORD = { early: 'EARLY', late: 'LATE', side: 'WRONG SIDE', missed: 'MISSED', other: 'MISSED' };
+
 class Match {
   constructor({ kind, players, meIdx, cfg }) {
     this.kind = kind;
@@ -472,7 +531,14 @@ class Match {
     sound.latency = 0;
     this.timers = [];
     this.best = Number(localStorage.getItem('gp.best') || 0);
+    this.view = new TableView($('#table'));
     this.tick = setInterval(() => this.update(), 25);
+    const loop = () => {
+      if (match !== this) return;
+      if (current === 's-game') { this.view.alive = this.alive; this.view.ball = this.ball; this.view.draw(); }
+      this.raf = requestAnimationFrame(loop);
+    };
+    this.raf = requestAnimationFrame(loop);
     this.reset();
   }
 
@@ -485,8 +551,12 @@ class Match {
     this.groupServer = 0;
     this.streak = 0;
     this.ball = null;
+    this.rec = { points: [], cur: null, started: Date.now() };
+    this.view.setPlayers(this.players.map((p) => p.name), this.me, this.alive);
+    this.view.speed = null;
     $('#over').classList.add('hidden');
     $('#readout').textContent = '';
+    this.hideFail();
     if (this.group) this.status('GET IN POSITION', seatingText(this.players));
     this.startPoint(this.group ? 4000 : 1200);
   }
@@ -509,24 +579,12 @@ class Match {
     $('#status-small').textContent = small;
   }
 
+  // Everything lives in the one table picture: scores next to the seats, a dot for the server.
   render() {
-    const board = $('#board');
-    const srv = this.phase === 'over' ? -1 : this.server;
-    if (this.kind === 'train') {
-      board.className = 'board two';
-      board.innerHTML = `<div class="p me"><div class="lbl">STREAK</div><div class="num">${this.streak}</div></div>`
-        + `<div class="p"><div class="lbl">BEST</div><div class="num">${this.best}</div></div>`;
-      return;
-    }
-    const order = this.group ? [...Array(this.n).keys()] : [this.me, 1 - this.me];
-    board.className = 'board' + (this.group ? '' : ' two');
-    board.innerHTML = order.map((i) => {
-      const cls = ['p', i === this.me ? 'me' : '', this.ball && !this.ball.done && this.ball.to === i ? 'ball' : '', this.alive[i] ? '' : 'out'].join(' ');
-      const val = this.group
-        ? `<div class="lives">${'♥'.repeat(Math.max(0, this.lives[i]))}${'♡'.repeat(3 - Math.max(0, this.lives[i]))}</div>`
-        : `<div class="num">${this.score[i]}</div>`;
-      return `<div class="${cls}"><div class="lbl">${esc(this.name(i))}</div>${val}<div class="srv ${srv === i ? 'on' : ''}"></div></div>`;
-    }).join('');
+    this.view.server = this.phase === 'over' || this.kind === 'train' ? -1 : this.server;
+    if (this.kind === 'train') this.view.vals = this.players.map((_, i) => (i === this.me ? this.streak : ''));
+    else if (this.group) this.view.vals = this.lives.map((l) => '♥'.repeat(Math.max(0, l)));
+    else this.view.vals = this.score.slice();
   }
 
   startPoint(delay) {
@@ -537,13 +595,14 @@ class Match {
     this.later(() => {
       if (this.phase !== 'between') return;
       this.phase = 'serve';
+      this.rec.cur = { shots: [], server: this.server };
       this.render();
       const s = this.server;
       if (s === this.me) {
-        this.status('YOUR SERVE', this.group ? 'Point the tip at someone, then swing' : 'Swing to serve');
+        this.status('● YOUR SERVE', this.group ? 'point the tip at someone, then swing' : 'swing to serve');
         sound.serveCue(); haptic();
       } else {
-        this.status(this.group ? `${this.name(s)} SERVES` : this.kind === 'train' ? 'GET READY' : 'THEIR SERVE', this.alive[this.me] ? 'Listen…' : "You're out. Watch the others");
+        this.status(this.group ? `${this.name(s)} SERVES` : this.kind === 'train' ? '👂 GET READY' : '👂 THEIR SERVE', this.alive[this.me] ? '' : "you're out · watch the others");
         if (this.kind !== 'net') this.later(() => this.botServe(), 1000 + Math.random() * 900);
       }
     }, delay);
@@ -557,9 +616,10 @@ class Match {
   onSwing(sw) {
     const b0 = this.ball;
     const ballInfo = b0 && b0.to === this.me && !b0.done
-      ? { x: b0.x, spin: b0.spin, speed: b0.speed, flight: b0.flight, dt: Math.round(sw.t - b0.arrive), hw: Math.round(G.halfWindow(b0, this.cfg.difficulty)) } : null;
+      ? { x: b0.x, spin: b0.spin, speed: b0.speed, sitter: b0.sitter, smash: b0.smash, flight: b0.flight, dt: Math.round(sw.t - b0.arrive), hw: Math.round(G.halfWindow(b0, this.cfg.difficulty)) } : null;
     const phase = this.phase;
     const res = this._onSwing(sw);
+    this.lastSwing = { ...sw, res, at: performance.now() };
     const { raw, feat, ...rest } = sw;
     track('swing', {
       res: res || 'ignored', phase, kind: this.kind, kb: !raw, ball: ballInfo,
@@ -569,14 +629,15 @@ class Match {
   }
 
   _onSwing(sw) {
-    const why = this.phase === 'between' ? ' · (wait, next point is starting)'
-      : this.phase === 'serve' && this.server !== this.me ? ' · (not your serve, listen for theirs)' : '';
-    $('#readout').textContent = G.describeSwing(sw) + why;
+    const why = this.phase === 'between' ? '  · wait…'
+      : this.phase === 'serve' && this.server !== this.me ? '  · not your serve' : '';
+    $('#readout').textContent = shortSwing(sw) + why;
     if (!this.alive[this.me]) return 'out';
     if (this.phase === 'serve' && this.server === this.me) {
       const to = this.pickTarget(sw);
       if (to == null) return 'no-target';
-      this.launch(G.makeShot(sw, { speed: 1, tableF: this.tableF, serve: true }), to, sw.t, { big: 'SERVED', small: 'speed 1' });
+      this.hideFail();
+      this.launch(G.makeShot(sw, { speed: 1, base: 1, tableF: this.tableF, serve: true }), to, sw.t, null);
       return 'serve';
     }
     const b = this.ball;
@@ -588,7 +649,8 @@ class Match {
       b.done = true;
       if (!j.ok) {
         sound.stopIncoming(); sound.whiff();
-        this.iLost(j.msg, G.describeBall(b, settings.hand));
+        const type = j.msg === 'TOO EARLY' ? 'early' : j.msg === 'TOO LATE' ? 'late' : j.msg === 'WRONG SIDE' ? 'side' : 'other';
+        this.iLost(j.msg, { type, dt: Math.round(j.dt), hw: Math.round(j.hw), need: j.need, did: sw.side, sure: sw.sideSure, t: sw.t });
         return j.msg;
       }
       this.rally++;
@@ -596,17 +658,27 @@ class Match {
         this.streak++;
         if (this.streak > this.best) { this.best = this.streak; localStorage.setItem('gp.best', String(this.best)); }
       }
-      const speed = G.nextSpeed(b.speed || 1, j.grade);
-      const shot = G.makeShot(sw, { speed, tableF: this.tableF });
-      const t = G.gradeText(j.grade, speed);
-      this.launch(shot, this.pickTarget(sw), sw.t, t);
-      return j.grade;
+      const nb = G.nextBall(b, j.grade, sw.strength);
+      const shot = G.makeShot(sw, { ...nb, grade: j.grade, dt: j.dt, tableF: this.tableF });
+      this.launch(shot, this.pickTarget(sw), sw.t, b);
+      return shot.smash ? 'smash' : shot.sitter ? 'popped' : j.grade;
     }
     return this.phase === 'between' ? 'between' : 'ignored';
   }
 
-  // I hit the ball towards player `to`.
-  launch(shot, to, tLocal, txt) {
+  // What a shot looks like in one line: icon + word, and a small line under it.
+  shotStatus(shot, inc, by) {
+    const who = by === this.me ? '' : `${this.name(by)}: `;
+    if (shot.serve) return ['● SERVE', 'speed 1', ''];
+    if (shot.smash) return ['💥 SMASH!', `${who}speed ${shot.speed}`, 'smash'];
+    if (shot.sitter) return ['↥ POPPED UP', by === this.me ? 'too early/late: they get a smash chance' : `${who}popped it up`, 'bad'];
+    if (inc && inc.smash) return ['🛡 RETRIEVED!', `speed ${shot.speed}`, 'good'];
+    if (shot.grade === 'perfect') return ['★ PERFECT', `speed ▲ ${shot.speed}`, 'good'];
+    return ['✓ GOOD', `speed ${shot.speed}`, 'good'];
+  }
+
+  // I hit the ball towards player `to`. inc = the ball I returned (null on a serve).
+  launch(shot, to, tLocal, inc) {
     this.phase = 'rally';
     const now = performance.now();
     const hit = Number.isFinite(tLocal) ? Math.min(now, Math.max(tLocal, now - 60)) : now;
@@ -614,13 +686,23 @@ class Match {
     if (this.group) out.outPan = G.sideFrom(this.me, to, this.n);
     // sound must never be able to stop the ball from flying
     try { sound.stopIncoming(); sound.myHit(shot); sound.playOutgoing(out); } catch (e) { console.warn('sound', e); }
-    haptic(); flash('good');
+    haptic(shot.smash ? 40 : undefined); flash('good');
     this.ball = { ...shot, from: this.me, to, hit, arrive: hit + shot.flight, done: false };
-    this.status(txt.big, this.group ? `→ ${this.name(to)} · ${txt.small}` : txt.small, 'good');
+    const [ic, col] = shotIcon(shot);
+    this.view.burst(this.me, ic, col);
+    this.view.speed = shot.speed;
+    const [big, small, cls] = this.shotStatus(shot, inc, this.me);
+    this.status(big, this.group ? `→ ${this.name(to)} · ${small}` : small, cls);
+    this.record(this.me, to, shot);
     this.render();
     if (this.kind === 'net') {
       net.broadcast({ type: 'shot', to: this.players[to].pid, shot, hit: net.toShared(hit), rally: this.rally });
     } else this.botRespond(this.ball);
+  }
+
+  record(from, to, shot) {
+    if (!this.rec.cur) this.rec.cur = { shots: [], server: from };
+    this.rec.cur.shots.push({ from, to, speed: shot.speed, sitter: !!shot.sitter, smash: !!shot.smash, serve: !!shot.serve, grade: shot.grade, dt: shot.dt, x: shot.x, flight: shot.flight });
   }
 
   // A ball was hit by `from` towards `to` (me or someone else).
@@ -628,17 +710,31 @@ class Match {
     this.phase = 'rally';
     let x = shot.x;
     if (this.group) x = clamp(G.sideFrom(to, from, this.n) + 0.3 * (shot.sidespin || 0), -1, 1);
+    const prev = this.ball;
     const ball = { ...shot, x, from, to, hit: hitLocal, arrive: hitLocal + shot.flight, done: false };
     this.ball = ball;
+    this.record(from, to, shot);
     this.render();
+    this.later(() => {
+      const [ic, col] = shotIcon(shot);
+      this.view.burst(from, ic, col);
+      this.view.speed = shot.speed;
+    }, Math.max(0, hitLocal - performance.now()));
     if (to === this.me) {
+      this.hideFail();
       try { sound.playIncoming(ball); } catch (e) { console.warn('sound', e); }
-      this.later(() => { if (this.ball === ball && !ball.done) this.status('●', `${this.group ? `from ${this.name(from)} · ` : ''}speed ${ball.speed || 1}`, 'incoming'); },
-        Math.max(0, hitLocal - performance.now()));
+      const who = this.group || this.kind === 'net' ? this.name(from) : this.kind === 'train' ? 'coach' : 'bot';
+      this.later(() => {
+        if (this.ball !== ball || ball.done) return;
+        if (ball.sitter) { this.status('💥 SMASH CHANCE', `${who} popped it up · swing HARD on the chord`, 'smash'); haptic(); }
+        else if (ball.smash) this.status('⚠ SMASH!', `${who} smashed · hold on`, 'bad');
+        else this.status('●', prev && prev.smash && prev.from === this.me ? `${who} retrieved it!` : '', 'incoming');
+      }, Math.max(0, hitLocal - performance.now()));
     } else {
       sound.stopIncoming();
       sound.spectateHit(G.sideFrom(this.me, from, this.n));
-      this.status(`${this.name(from)} → ${this.name(to)}`, '');
+      const [big] = this.shotStatus(shot, prev, from);
+      this.status(`${this.name(from)} → ${this.name(to)}`, big.replace(/^\S+ /, ''));
     }
   }
 
@@ -646,35 +742,74 @@ class Match {
     const b = this.ball;
     if (b && !b.done && b.to === this.me) {
       const now = performance.now();
-      if (settings.visual === 'on') glow(b.x, clamp((now - b.hit) / (b.arrive - b.hit), 0, 1) ** 2);
+      glowColor(b.sitter ? 'gold' : b.smash ? 'red' : '');
+      if (b.sitter) glow(0, 0.3 + 0.7 * clamp((now - b.hit) / (b.arrive - b.hit), 0, 1) ** 2);
+      else if (settings.visual === 'on') glow(b.x, clamp((now - b.hit) / (b.arrive - b.hit), 0, 1) ** 2);
       else glow(0, 0);
       // grace period: the swing is only analysed after it finishes
       if (now > b.arrive + timing.offset + G.halfWindow(b, this.cfg.difficulty) + 350) {
         b.done = true;
         sound.stopIncoming();
-        this.iLost('MISSED', G.describeBall(b, settings.hand));
+        // was there a swing that was too soft to count?
+        const w = motion.lastWeak && Math.abs(motion.lastWeak.t - b.arrive - timing.offset) < 900 ? motion.lastWeak : null;
+        this.iLost('MISSED', { type: 'missed', weak: w, need: G.requiredStroke(b.x, settings.hand), t: now });
       }
     } else glow(0, 0);
   }
 
-  iLost(msg, detail = '') {
-    if (this.kind === 'net') net.broadcast({ type: 'lost', msg });
-    this.applyLost(this.me, msg, detail);
+  iLost(msg, info = {}) {
+    const { t, ...pub } = info;
+    if (this.kind === 'net') net.broadcast({ type: 'lost', msg, info: pub });
+    // keep the motion around this moment for the flag button
+    const b = this.ball;
+    this.lastFail = { msg, info: pub, ball: b ? { x: b.x, speed: b.speed, sitter: b.sitter, smash: b.smash, spin: b.spin, flight: b.flight } : null, at: Date.now(), kind: this.kind };
+    const ref = t || performance.now();
+    const lf = this.lastFail;
+    setTimeout(() => { lf.motion = motion.snapshot(ref - 3000, ref + 500, ref); }, 500);
+    lf.swing = this.lastSwing && performance.now() - this.lastSwing.at < 2500 ? (({ raw, feat, ...s }) => ({ ...s, feat, raw }))(this.lastSwing) : null;
+    this.applyLost(this.me, msg, pub);
+    this.showFail(pub);
   }
 
-  applyLost(loser, msg, detail = '') {
+  showFail(info) {
+    const type = info.type || 'other';
+    let html = '';
+    const sideName = (s) => (s === 'fh' ? 'FOREHAND' : s === 'bh' ? 'BACKHAND' : 'MIDDLE');
+    if (type === 'early' || type === 'late') html += timingBarHTML(info.dt, info.hw);
+    else if (type === 'side') {
+      html += `<div class="icons"><div class="chip"><small>BALL NEEDED</small><span class="ok">${sideName(info.need)}</span></div>
+        <div class="chip"><small>PHONE SAW</small><span class="bad">${sideName(info.did)}</span></div></div>`;
+    } else if (type === 'missed') {
+      html += info.weak
+        ? `<div class="icons"><div class="chip"><small>SWING TOO SOFT</small>🪶</div><div class="chip"><small>NEEDED</small>${sideName(info.need)}</div></div>`
+        : `<div class="icons"><div class="chip"><small>NO SWING SEEN</small>∅</div><div class="chip"><small>NEEDED</small>${sideName(info.need)}</div></div>`;
+    }
+    $('#fail-art').innerHTML = html;
+    $('#btn-flag').classList.remove('hidden');
+    $('#btn-flag').textContent = "🚩 That wasn't right";
+    $('#btn-flag').disabled = false;
+    $('#flag-opts').classList.add('hidden');
+    $('#failcard').classList.remove('hidden');
+  }
+
+  hideFail() { $('#failcard').classList.add('hidden'); }
+
+  applyLost(loser, msg, info = {}) {
     if (loser < 0 || this.phase === 'over') return;
     const b = this.ball;
-    track('point', { kind: this.kind, lost: loser === this.me ? 'me' : this.name(loser), msg, speed: b?.speed, rally: this.rally, n: this.n });
+    track('point', { kind: this.kind, lost: loser === this.me ? 'me' : this.name(loser), msg, info, speed: b?.speed, rally: this.rally, n: this.n });
+    if (this.rec.cur) { this.rec.points.push({ ...this.rec.cur, loser, msg, info }); this.rec.cur = null; }
     this.ball = null;
     this.clearTimers();
     sound.stopIncoming();
+    this.view.burst(loser, '✗', '#ff6b6b');
+    this.view.speed = null;
 
     if (this.kind === 'train') {
-      sound.lose(); flash('bad');
-      this.status(msg, `${detail}${detail ? ' · ' : ''}streak was ${this.streak}`, 'bad');
-      this.streak = 0;
-      this.startPoint(1800);
+      if (loser === this.me) { sound.lose(); flash('bad'); }
+      this.status(loser === this.me ? `✗ ${FAIL_WORD[info.type] || msg}` : '✓ COACH MISSED', `streak was ${this.streak}`, 'bad');
+      if (loser === this.me) this.streak = 0;
+      this.startPoint(2200);
       return;
     }
 
@@ -686,13 +821,14 @@ class Match {
 
     if (loser === this.me) {
       sound.lose(); haptic(60); flash('bad');
-      this.status(this.group && !this.alive[this.me] ? "YOU'RE OUT" : msg, detail, 'bad');
+      this.status(this.group && !this.alive[this.me] ? "✗ YOU'RE OUT" : `✗ ${FAIL_WORD[info.type] || msg}`, '', 'bad');
     } else {
       if (!this.group || (b && b.from === this.me)) { sound.win(); haptic(); }
-      if (this.group) this.status(`${this.name(loser)} ${this.alive[loser] ? 'LOST A LIFE' : 'IS OUT'}`, msg, b && b.from === this.me ? 'good' : '');
-      else this.status('YOUR POINT', this.kind === 'bot' ? msg : msg === 'MISSED' ? 'They missed it' : `Them: ${msg}`, 'good');
+      const why = info.type ? FAIL_WORD[info.type].toLowerCase() : msg.toLowerCase();
+      if (this.group) this.status(`${this.name(loser)} ${this.alive[loser] ? '−♥' : 'IS OUT'}`, why, b && b.from === this.me ? 'good' : '');
+      else this.status('✓ YOUR POINT', `${this.kind === 'bot' ? 'bot' : 'they'}: ${why}`, 'good');
     }
-    if (!this.checkOver()) this.startPoint(2200);
+    if (!this.checkOver()) this.startPoint(2400);
     else this.render();
   }
 
@@ -704,8 +840,10 @@ class Match {
     } else w = G.winner1v1(this.score[0], this.score[1]);
     if (w === null) return false;
     this.phase = 'over';
+    this.winner = w;
+    track('match_end', { kind: this.kind, n: this.n, won: w === this.me, score: this.score, lives: this.lives, summary: reviewSummary(this) });
     this.later(() => {
-      $('#over-title').textContent = w === this.me ? 'YOU WIN' : this.group ? `${this.name(w)} WINS` : 'YOU LOSE';
+      $('#over-title').textContent = w === this.me ? '🏆 YOU WIN' : this.group ? `${this.name(w)} WINS` : 'YOU LOSE';
       $('#over-score').textContent = this.group ? '' : `${this.score[this.me]} – ${this.score[1 - this.me]}`;
       $('#over').classList.remove('hidden');
     }, 1200);
@@ -713,7 +851,7 @@ class Match {
   }
 
   // ---- bot / coach (player 1 in local games) ----
-  botSwing() {
+  botSwing(hard = false) {
     const train = this.kind === 'train';
     const lvl = train ? 0.6 : ({ easy: 0.7, normal: 1, hard: 1.3 }[settings.bot] || 1);
     const r = Math.random();
@@ -721,7 +859,7 @@ class Match {
     if (!train || Math.random() < 0.25) spin = r < 0.4 ? 0 : r < 0.7 ? 0.3 + Math.random() * 0.6 : -(0.3 + Math.random() * 0.6);
     const a = Math.random();
     return {
-      strength: train ? 0.2 + Math.random() * 0.2 : 0.3 + Math.random() * 0.3,
+      strength: hard ? 0.85 : train ? 0.2 + Math.random() * 0.2 : 0.3 + Math.random() * 0.25,
       spin: spin * Math.min(1, lvl),
       sidespin: !train && Math.random() < 0.15 * lvl ? (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.5) : 0,
       aim: a < 0.4 ? -0.8 : a < 0.8 ? 0.8 : 0,
@@ -729,30 +867,33 @@ class Match {
   }
 
   botRespond(o) {
+    const lvl = { easy: 1.5, normal: 1, hard: 0.6 }[settings.bot] || 1;
     if (this.kind !== 'train') {
-      const lvl = { easy: 1.5, normal: 1, hard: 0.6 }[settings.bot] || 1;
-      const sp = o.speed || 1;
-      const missP = clamp((0.03 + 0.03 * (sp - 1)) * lvl, 0, 0.8);
+      const sp = o.sitter ? 1 : (o.speed || 1);
+      const missP = o.sitter ? 0.02 : clamp((0.03 + 0.03 * (sp - 1) + (o.smash ? 0.3 : 0)) * lvl, 0, 0.85);
       if (Math.random() < missP) {
-        const why = sp >= 6 ? `Bot cracked at speed ${sp}` : 'Bot missed';
-        this.later(() => { if (this.ball === o) this.applyLost(1, why); }, o.flight + 250);
+        const why = o.smash ? 'your smash was too much' : sp >= 6 ? `cracked at speed ${sp}` : 'missed';
+        this.later(() => { if (this.ball === o) this.applyLost(1, why, { type: 'other', bot: why }); }, o.flight + 250);
         return;
       }
     }
-    const sw = this.botSwing();
     let gr = 'good';
-    if (this.kind !== 'train') {
-      const lvl = { easy: 1.5, normal: 1, hard: 0.6 }[settings.bot] || 1;
+    let hard = false;
+    if (this.kind === 'train') gr = Math.random() < 0.15 ? 'scraped' : 'good';   // the coach sets up smashes now and then
+    else {
       const r = Math.random();
-      gr = r < clamp(0.35 / lvl, 0.15, 0.6) ? 'perfect' : r < 0.8 ? 'good' : 'scraped';
+      gr = r < clamp(0.35 / lvl, 0.15, 0.6) ? 'perfect' : r < 0.86 ? 'good' : 'scraped';
+      hard = o.sitter && Math.random() < 0.85 / lvl;
     }
-    const shot = G.makeShot(sw, { speed: G.nextSpeed(o.speed || 1, gr), tableF: this.tableF });
+    const sw = this.botSwing(hard);
+    const nb = G.nextBall(o, gr, sw.strength);
+    const shot = G.makeShot(sw, { ...nb, grade: gr, tableF: this.tableF });
     this.later(() => { if (this.ball === o) this.incomingShot(1, 0, shot, o.arrive); }, Math.max(0, o.arrive - performance.now() - 50));
   }
 
   botServe() {
     if (this.phase !== 'serve' || this.server !== 1) return;
-    this.incomingShot(1, 0, G.makeShot(this.botSwing(), { speed: 1, tableF: this.tableF, serve: true }), performance.now() + 200);
+    this.incomingShot(1, 0, G.makeShot(this.botSwing(), { speed: 1, base: 1, tableF: this.tableF, serve: true }), performance.now() + 200);
   }
 
   // ---- network ----
@@ -766,7 +907,7 @@ class Match {
         this.incomingShot(from, to, m.shot, net.toLocal(m.hit));
         break;
       }
-      case 'lost': this.applyLost(this.idx(m.from), m.msg); break;
+      case 'lost': this.applyLost(this.idx(m.from), m.msg, m.info || {}); break;
       case 'rematch': this.reset(); break;
       case 'left': this.playerLeft(m.pid); break;
     }
@@ -796,11 +937,128 @@ class Match {
 
   destroy() {
     clearInterval(this.tick);
+    cancelAnimationFrame(this.raf);
     this.clearTimers();
     sound.stopIncoming();
     glow(0, 0);
+    this.hideFail();
   }
 }
+
+// ---------- flag a wrong call ----------
+$('#btn-flag').onclick = () => { $('#flag-opts').classList.remove('hidden'); $('#btn-flag').classList.add('hidden'); };
+document.querySelectorAll('#flag-opts button').forEach((btn) => {
+  btn.onclick = () => {
+    const f = match?.lastFail;
+    if (f) track('flag', { claim: btn.dataset.claim, ...f, hand: settings.hand, calib: motion.calib, offset: Math.round(timing.offset) });
+    $('#flag-opts').classList.add('hidden');
+    $('#btn-flag').classList.remove('hidden');
+    $('#btn-flag').textContent = '✓ Sent. Thanks, we\'ll look at it';
+    $('#btn-flag').disabled = true;
+  };
+});
+motion.onWeak = (w) => { if (match) track('weak_swing', w); };
+
+// ---------- game review ----------
+function reviewSummary(m) {
+  const mine = [], fails = { early: 0, late: 0, side: 0, missed: 0, other: 0 };
+  let top = 0, longest = 0, won = 0, lost = 0;
+  for (const p of m.rec.points) {
+    longest = Math.max(longest, p.shots.length);
+    for (const s of p.shots) { top = Math.max(top, s.speed || 0); if (s.from === m.me && !s.serve) mine.push(s); }
+    if (p.loser === m.me) { lost++; fails[p.info?.type || 'other']++; } else won++;
+  }
+  const count = (f) => mine.filter(f).length;
+  return {
+    perfect: count((s) => s.grade === 'perfect' && !s.sitter), good: count((s) => s.grade === 'good' && !s.sitter),
+    popped: count((s) => s.sitter), smash: count((s) => s.smash), fails, top, longest, won, lost,
+    avgDt: mine.length ? Math.round(mine.reduce((a, s) => a + (s.dt || 0), 0) / mine.length) : 0,
+  };
+}
+
+let review = null;
+function openReview() {
+  const m = match;
+  if (!m || !m.rec.points.length) return;
+  review = { m, i: 0, view: new TableView($('#rv-table')), run: 0 };
+  review.view.setPlayers(m.players.map((p) => p.name), m.me);
+  review.view.noRings = true;
+  show('s-review');
+  const s = reviewSummary(m);
+  const chip = (v, l) => `<div class="chip"><b>${v}</b><span>${l}</span></div>`;
+  $('#rv-sum').innerHTML = [
+    chip(`${s.won}–${s.lost}`, 'POINTS'), chip(`★ ${s.perfect}`, 'PERFECT'), chip(`✓ ${s.good}`, 'GOOD'), chip(`↥ ${s.popped}`, 'POPPED UP'),
+    chip(`💥 ${s.smash}`, 'SMASHES'), chip(s.top, 'TOP SPEED'),
+    s.fails.early ? chip(s.fails.early, 'TOO EARLY') : '', s.fails.late ? chip(s.fails.late, 'TOO LATE') : '',
+    s.fails.side ? chip(s.fails.side, 'WRONG SIDE') : '', s.fails.missed ? chip(s.fails.missed, 'NO SWING') : '',
+    Math.abs(s.avgDt) > 25 ? chip(`${Math.abs(s.avgDt)}ms`, s.avgDt > 0 ? 'YOU HIT LATE' : 'YOU HIT EARLY') : '',
+  ].join('');
+  $('#rv-points').innerHTML = m.rec.points.map((p, i) => `<button data-i="${i}" class="${p.loser === m.me ? 'lost' : 'won'}">${i + 1}</button>`).join('');
+  $('#rv-points').querySelectorAll('button').forEach((b) => { b.onclick = () => playPoint(Number(b.dataset.i)); });
+  const loop = () => {
+    if (!review || current !== 's-review') return;
+    review.view.draw();
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+  // start with the first point you lost (the interesting one), else the first
+  const firstLost = m.rec.points.findIndex((p) => p.loser === m.me);
+  playPoint(firstLost >= 0 ? firstLost : 0);
+}
+
+function playPoint(i) {
+  const { m, view } = review;
+  const p = m.rec.points[i];
+  if (!p) return;
+  review.i = i;
+  const run = ++review.run;
+  $('#rv-points').querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === i));
+  $('#rv-points').querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  view.ball = null; view.bursts = []; view.center = null; view.speed = null;
+  const name = (k) => (k === m.me ? 'YOU' : m.players[k].name);
+  const chipFor = (s) => { const [ic] = shotIcon(s); return `${s.from === m.me ? 'YOU' : esc(name(s.from)).slice(0, 6)} ${ic}${s.sitter ? '' : s.speed}`; };
+  const renderCard = (k, end) => {
+    const shots = p.shots.map((s, j) => `<span class="${j === k ? 'now' : ''}">${chipFor(s)}</span>`).join('');
+    let endHtml = '';
+    if (end) {
+      const info = p.info || {};
+      const who = p.loser === m.me ? 'YOU' : name(p.loser);
+      const word = info.type ? FAIL_WORD[info.type] : (p.msg || 'MISSED');
+      endHtml = `<div class="icons"><span class="${p.loser === m.me ? 'bad' : 'ok'}">${esc(who)}: ✗ ${esc(String(word))}</span></div>`;
+      if (info.type === 'early' || info.type === 'late') endHtml += timingBarHTML(info.dt, info.hw);
+      else if (info.type === 'side') endHtml += `<div class="dim">ball needed ${info.need === 'fh' ? 'FOREHAND' : 'BACKHAND'} · phone saw ${info.did === 'fh' ? 'FOREHAND' : 'BACKHAND'}</div>`;
+      else if (info.type === 'missed') endHtml += `<div class="dim">${info.weak ? '🪶 swing too soft to count' : '∅ no swing seen'}</div>`;
+      else if (info.bot) endHtml += `<div class="dim">${esc(info.bot)}</div>`;
+    }
+    $('#rv-card').innerHTML = `<div class="rv-shots">${shots}</div>${endHtml}`;
+  };
+  renderCard(-1, false);
+  // replay: each shot flies in 0.55× its real time (min 0.6 s), then the miss
+  let t = performance.now() + 400;
+  p.shots.forEach((s, k) => {
+    const dur = Math.max(600, (s.flight || 2000) * 0.55);
+    const start = t;
+    setTimeout(() => {
+      if (review?.run !== run) return;
+      view.ball = { ...s, hit: start, arrive: start + dur };
+      const [ic, col] = shotIcon(s);
+      view.burst(s.from, ic, col);
+      renderCard(k, false);
+    }, start - performance.now());
+    t += dur;
+  });
+  setTimeout(() => {
+    if (review?.run !== run) return;
+    view.ball = null;
+    view.burst(p.loser, '✗', '#ff6b6b');
+    renderCard(-1, true);
+  }, t - performance.now() + 150);
+}
+$('#rv-prev').onclick = () => review && playPoint(Math.max(0, review.i - 1));
+$('#rv-next').onclick = () => review && playPoint(Math.min(review.m.rec.points.length - 1, review.i + 1));
+$('#rv-play').onclick = () => review && playPoint(review.i);
+$('#rv-back').onclick = () => { review = null; show('s-game'); };
+$('#btn-review').onclick = openReview;
 
 // debug handle (handy for testing from the console)
 window.__gp = { get match() { return match; }, get net() { return net; }, motion, sound, settings, timing };

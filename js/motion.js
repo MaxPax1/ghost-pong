@@ -4,10 +4,13 @@
 // We never need the phone's position: a "hit" is the moment of peak rotation speed
 // (fastest point of the swing arc) and we read how the phone moved around that moment.
 
-const ROT_START = 280;     // deg/s: start of a possible swing
-const ROT_END = 140;       // deg/s: swing is over
-const MIN_PEAK_ROT = 450;  // deg/s: weaker than this is a fidget, not a swing
+const ROT_START = 220;     // deg/s: start of a possible swing
+const ROT_END = 120;       // deg/s: swing is over
+const MIN_PEAK_ROT = 450;  // deg/s: weaker than this is a fidget, not a swing (until calibrated)
 const MIN_PEAK_ACC = 6;    // m/s^2
+const REC_PEAK_ROT = 250;  // while calibrating: accept soft swings too, to learn this player's range
+const REC_PEAK_ACC = 3;
+const HIST_MS = 4000;      // raw motion kept for the "flag this" button
 const MAX_SWING_MS = 650;
 const PRE_MS = 220;        // window before the hit used to read the swing path
 
@@ -27,6 +30,8 @@ export class Motion {
     this.hasSensor = false;
     this.onSwing = null;       // (analysedSwing) => void
     this.recorder = null;      // calibration: (rawFeatures) => void
+    this.onWeak = null;        // a movement that looked like a swing but was too soft to count
+    this.hist = [];            // last few seconds of raw motion
     try { this.calib = JSON.parse(localStorage.getItem('gp.calib') || 'null'); } catch { this.calib = null; }
     this._h = (e) => this._onMotion(e);
   }
@@ -62,6 +67,8 @@ export class Motion {
     s.acc = Math.hypot(s.a[0], s.a[1], s.a[2]);
     this.buf.push(s);
     while (this.buf.length && this.buf[0].t < t - 1200) this.buf.shift();
+    this.hist.push(s);
+    while (this.hist.length && this.hist[0].t < t - HIST_MS) this.hist.shift();
     this._detect(s);
   }
 
@@ -87,7 +94,14 @@ export class Motion {
       if (s.rot > peak.rot) peak = s;
       if (s.acc > peakAcc) peakAcc = s.acc;
     }
-    if (peak.rot < MIN_PEAK_ROT || peakAcc < MIN_PEAK_ACC) return;
+    const rec = !!this.recorder;
+    const minRot = rec ? REC_PEAK_ROT : (this.calib?.minRot || MIN_PEAK_ROT);
+    const minAcc = rec ? REC_PEAK_ACC : (this.calib?.minAcc || MIN_PEAK_ACC);
+    if (peak.rot < minRot || peakAcc < minAcc) {
+      if (peak.rot > 0.6 * minRot) this.lastWeak = { t: peak.t, peakRot: Math.round(peak.rot), peakAcc: Math.round(peakAcc * 10) / 10, minRot, minAcc };
+      if (peak.rot > 0.6 * minRot) this.onWeak?.(this.lastWeak);
+      return;
+    }
     const f = this._features(peak, peakAcc);
     // raw sensor window, for the Swing Lab export
     const end = sw.samples[sw.samples.length - 1].t;
@@ -151,9 +165,20 @@ export class Motion {
       acc0: mean(list.map((f) => f.peakAcc)),
       aim0: mean(list.map((f) => aimDeg(f.up, n))),
     });
-    this.calib = { k, fh: side(fh, nF), bh: side(bh, nB), v: 2 };
+    // This player's own detection thresholds: a soft swing of THEIRS still counts.
+    const all = [...fh, ...bh];
+    const minRot = Math.round(clamp(0.5 * Math.min(...all.map((f) => f.peakRot)), 260, MIN_PEAK_ROT));
+    const minAcc = Math.round(clamp(0.45 * Math.min(...all.map((f) => f.peakAcc)), 2.5, MIN_PEAK_ACC) * 10) / 10;
+    this.calib = { k, fh: side(fh, nF), bh: side(bh, nB), minRot, minAcc, v: 3 };
     localStorage.setItem('gp.calib', JSON.stringify(this.calib));
     return { ok: true };
+  }
+
+  // Raw motion between two times (performance.now ms), compact, times relative to `ref`.
+  snapshot(t0, t1, ref = t0) {
+    const r1 = (v) => Math.round(v * 10) / 10, r3 = (v) => Math.round(v * 1000) / 1000;
+    return this.hist.filter((s) => s.t >= t0 && s.t <= t1)
+      .map((s) => [Math.round(s.t - ref), ...s.a.map(r1), ...s.up.map(r3), ...s.r.map(Math.round)]);
   }
 
   analyse(f) {

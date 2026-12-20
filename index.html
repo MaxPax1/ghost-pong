@@ -42,14 +42,13 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
     <button id="btn-join">Join a game</button>
   </div>
   <div class="row">
-    <button id="btn-calib" class="ghost">Calibrate</button>
-    <button id="btn-lab" class="ghost">Swing Lab</button>
+    <button id="btn-calib" class="ghost">🎯 Calibrate</button>
+    <button id="btn-test" class="ghost">🔊 Sound test</button>
   </div>
   <div class="row">
-    <button id="btn-settings" class="ghost">Settings</button>
-    <button id="btn-test" class="ghost">Sound test</button>
+    <button id="btn-settings" class="ghost">⚙ Settings</button>
+    <button id="btn-howto" class="ghost">? How to play</button>
   </div>
-  <button id="btn-howto" class="ghost">How to play</button>
   <p id="menu-note" class="note"></p>
 </section>
 
@@ -65,6 +64,10 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
     <button id="test-top" class="ghost">Topspin</button>
     <button id="test-back" class="ghost">Backspin</button>
   </div>
+  <div class="row">
+    <button id="test-sitter" class="ghost">💥 Smash chance</button>
+    <button id="test-smash" class="ghost">⚠ Incoming smash</button>
+  </div>
   <div id="diag" class="diag"></div>
   <button class="ghost back">Back</button>
 </section>
@@ -73,43 +76,27 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
 <section id="s-howto" class="screen scroll">
   <h2>How to play</h2>
   <div class="howto">
-    <p><b>The ball is a sound.</b> You hear the hit, then a whistle that rises as the ball comes closer. Then a steady countdown: <b>TOK</b> (bounce on your side) · <b>tok</b> · <b>tok</b> · <b>PING!</b> <b>Swing on the PING.</b> The game learns whether you tend to swing early or late and adjusts for you.</p>
-    <p><b>Left or right?</b> With earbuds you hear the side. Without them, listen to the pitch: <b>high notes = right</b>, <b>low notes = left</b>, in-between = middle. Ball on your forehand side means forehand; backhand side, backhand. Middle: anything goes.</p>
-    <p><b>Aim: point the tip.</b> As you hit, lean the <b>top of your phone</b> left or right, like pointing the paddle's tip. The ball goes exactly where you point. Straight up = middle.</p>
-    <p><b>Power.</b> A harder swing sends a faster ball. A really hard one is a <b>smash</b>.</p>
-    <p><b>Topspin:</b> brush <b>upward</b>. The ball arrives a bit <b>early</b> (rising whirr). <b>Backspin:</b> chop <b>downward</b>. It arrives a bit <b>late</b> (falling whoosh). With "Spin rules" on, the receiver must also tilt the phone right: forward vs topspin, back vs backspin.</p>
-    <p><b>1 vs 1:</b> first to 11, win by 2. The serve switches every 2 points. Swing to serve.</p>
-    <p><b>3–6 players:</b> sit around the table in the order shown; the next name sits on your <b>right</b>. Point the tip toward the person you want to send the ball to: far left, across, far right. Miss and you lose a life (3 each). The last player standing wins.</p>
+    <div class="hrow"><span class="hi">🔊</span><div><b>Listen.</b> Hit · whoosh · <b>tok · tok · tok · PING</b>. Swing on the <b>PING</b>. The beat never changes.</div></div>
+    <div class="hrow"><span class="hi">◀ ▶</span><div><b>Left or right</b> you hear in your earbuds. Right = higher notes. Forehand side → forehand, backhand side → backhand.</div></div>
+    <div class="hrow"><span class="hi">↖ ↗</span><div><b>Aim</b> by leaning the top of the phone left or right as you hit.</div></div>
+    <div class="hrow"><span class="hi">★</span><div><b>Perfect</b> timing: speed +1. <b>✓ Good</b>: speed stays. Speed keeps stacking: who lasts longer?</div></div>
+    <div class="hrow"><span class="hi">↥</span><div><b>Just made it</b> (very early or late): the ball <b>pops up</b>. Your opponent gets a…</div></div>
+    <div class="hrow"><span class="hi">💥</span><div><b>Smash chance</b>: deep drums + golden chord. Swing <b>HARD</b> on the chord: SMASH, speed +3.</div></div>
+    <div class="hrow"><span class="hi">🚩</span><div>The game got your swing wrong? Tap the flag after the point. We'll look at it.</div></div>
+    <div class="hrow"><span class="hi">👥</span><div><b>1 vs 1</b>: first to 11. <b>3–6 players</b>: aim the tip at who you want, 3 lives each.</div></div>
   </div>
   <button class="ghost back">Back</button>
 </section>
 
-<!-- CALIBRATION -->
+<!-- CALIBRATION (quick, then optional advanced) -->
 <section id="s-calib" class="screen">
-  <h2>Swing calibration</h2>
-  <div class="grip">Hold the <b>bottom</b> of your phone like a paddle handle.<br>Screen faces <b>sideways</b>, like a paddle face.</div>
-  <p class="instr" id="cal-instr"></p>
-  <div class="cal-count" id="cal-count"></div>
-  <div class="readout" id="cal-readout"></div>
-  <div class="row">
-    <button id="cal-redo" class="ghost">Redo</button>
-    <button id="cal-done">Done</button>
-  </div>
-</section>
-
-<!-- SWING LAB -->
-<section id="s-lab" class="screen">
-  <h2>Swing Lab</h2>
-  <p class="note dim">Do the swing shown, 3 times each. This records what your phone feels so the detection can be tuned to real swings.</p>
-  <div class="instr" id="lab-task"></div>
-  <div class="cal-count" id="lab-count"></div>
-  <div class="readout" id="lab-read"></div>
-  <div id="lab-summary" class="diag hidden"></div>
-  <div class="row">
-    <button id="lab-skip" class="ghost">Skip</button>
-    <button id="lab-share">Share data</button>
-  </div>
-  <button class="ghost back">Back</button>
+  <div class="cal-top"><span id="cal-level"></span><span id="cal-prog"></span></div>
+  <div id="cal-art" class="art"></div>
+  <div id="cal-step" class="instr"></div>
+  <div id="cal-dots" class="cal-count"></div>
+  <div id="cal-read" class="readout"></div>
+  <div id="cal-btns" class="row"></div>
+  <button id="cal-exit" class="ghost small">Exit</button>
 </section>
 
 <!-- HOST -->
@@ -121,7 +108,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
   <div id="host-players" class="players"></div>
   <p id="host-seat" class="note"></p>
   <button id="btn-host-start" class="big" disabled>Start game</button>
-  <p class="note dim">2 players: classic to 11. 3–6 players: aim at who you want, 3 lives each. Best on the same Wi-Fi or hotspot.</p>
+  <p class="note dim">2 players: classic to 11. 3–6 players: aim at who you want, 3 lives each.</p>
   <button class="ghost back">Cancel</button>
 </section>
 
@@ -163,23 +150,48 @@ if (location.hostname.endsWith('github.io')) location.replace('https://ghost-pon
 
 <!-- GAME -->
 <section id="s-game" class="screen">
-  <div id="board" class="board"></div>
+  <button id="btn-leave" class="ghost small leave">✕</button>
+  <canvas id="table" class="table"></canvas>
   <div class="center">
     <div id="status-big"></div>
     <div id="status-small"></div>
   </div>
+  <div id="failcard" class="failcard hidden">
+    <div id="fail-art"></div>
+    <button id="btn-flag" class="ghost small">🚩 That wasn't right</button>
+    <div id="flag-opts" class="flag-opts hidden">
+      <button data-claim="fh">I did a FOREHAND</button>
+      <button data-claim="bh">I did a BACKHAND</button>
+      <button data-claim="ontime">I was ON TIME</button>
+    </div>
+  </div>
   <div id="readout" class="readout"></div>
-  <div class="footer"><span id="link-info" class="dim"></span><button id="btn-leave" class="ghost small">Leave</button></div>
+  <span id="link-info" class="hidden"></span>
   <button id="audio-warn" class="audio-warn hidden">🔇 Sound is paused. Tap here to turn it back on</button>
   <div id="over" class="overlay hidden">
     <div id="over-title"></div>
     <div id="over-score"></div>
-    <button id="btn-rematch" class="big">Rematch</button>
+    <button id="btn-review" class="big">📊 Game review</button>
+    <button id="btn-rematch">Rematch</button>
     <button id="btn-over-menu" class="ghost">Menu</button>
   </div>
 </section>
 
-<div id="kbd-hint" class="kbd hidden">Keyboard mode: <b>F</b>/<b>R</b>/<b>V</b> = forehand flat/top/back · <b>J</b>/<b>U</b>/<b>N</b> = backhand · <b>1</b>/<b>2</b>/<b>3</b> = aim left/middle/right · hold <b>Shift</b> = smash</div>
+<!-- GAME REVIEW -->
+<section id="s-review" class="screen">
+  <div id="rv-sum" class="rv-sum"></div>
+  <div id="rv-points" class="rv-points"></div>
+  <canvas id="rv-table" class="table"></canvas>
+  <div id="rv-card" class="rv-card"></div>
+  <div class="row rv-ctl">
+    <button id="rv-prev" class="ghost">◀</button>
+    <button id="rv-play">⟳ Replay</button>
+    <button id="rv-next" class="ghost">▶</button>
+  </div>
+  <button id="rv-back" class="ghost small">Back</button>
+</section>
+
+<div id="kbd-hint" class="kbd hidden">Keyboard mode: <b>F</b>/<b>R</b>/<b>V</b> = forehand flat/top/back · <b>J</b>/<b>U</b>/<b>N</b> = backhand · <b>1</b>/<b>2</b>/<b>3</b> = aim left/middle/right · hold <b>Shift</b> = hard swing (smash)</div>
 
 <script type="module" src="js/main.js"></script>
 </body>

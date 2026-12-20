@@ -122,3 +122,70 @@ button:disabled { opacity: 0.4; }
 .board.two .num { font-size: 84px; }
 .kbd { position: fixed; bottom: 8px; left: 8px; right: 8px; font-size: 12px; color: var(--dim); text-align: center; z-index: 10; }
 .hidden { display: none; }
+
+/* ---- table view ---- */
+#s-game { justify-content: flex-start; gap: 8px; }
+canvas.table { width: 100%; max-width: 440px; flex: 1 1 auto; min-height: 170px; display: block; }
+#s-game .center { min-height: 74px; gap: 4px; }
+#status-big { font-size: 34px; min-height: 40px; }
+#status-big.smash { color: #ffd34d; animation: pulse 0.3s ease-in-out infinite alternate; }
+#status-small { font-size: 15px; min-height: 20px; }
+#s-game .readout { min-height: 22px; font-size: 14px; color: var(--dim); }
+
+/* fail card + flag */
+.failcard { width: 100%; max-width: 400px; background: var(--panel); border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.failcard.hidden, .flag-opts.hidden { display: none; }
+#fail-art { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.flag-opts { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.flag-opts button { min-width: 0; padding: 12px; font-size: 16px; background: #222b36; color: #e8edf2; }
+.tbar { position: relative; width: 100%; height: 22px; background: #2a333e; border-radius: 11px; overflow: hidden; }
+.tzone { position: absolute; top: 0; bottom: 0; background: rgba(107,255,158,.35); }
+.tmid { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #6bff9e; }
+.tmark { position: absolute; top: 2px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #ff6b6b; box-shadow: 0 0 8px #ff6b6b; }
+.tlbl { display: flex; justify-content: space-between; width: 100%; font-size: 12px; color: var(--dim); font-weight: 700; }
+.icons { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 28px; font-weight: 900; }
+.icons .bad { color: #ff6b6b; }
+.icons .ok { color: #6bff9e; }
+.icons small { font-size: 13px; color: var(--dim); display: block; font-weight: 800; }
+.chip { display: inline-flex; flex-direction: column; align-items: center; background: #222b36; border-radius: 12px; padding: 6px 10px; min-width: 64px; }
+
+/* calibration */
+.cal-top { display: flex; justify-content: space-between; width: 100%; max-width: 380px; color: var(--dim); font-weight: 800; font-size: 14px; letter-spacing: 1px; }
+.art { width: 100%; max-width: 330px; }
+.art-svg { width: 100%; height: auto; display: block; }
+#cal-btns { width: 100%; max-width: 380px; }
+#cal-btns button { flex: 1; }
+
+/* review */
+#s-review { justify-content: flex-start; gap: 10px; }
+.rv-sum { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; max-width: 440px; }
+.rv-sum .chip b { font-size: 20px; }
+.rv-sum .chip span { font-size: 11px; color: var(--dim); font-weight: 800; }
+.rv-points { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; padding: 4px 2px; scrollbar-width: none; }
+.rv-points button { min-width: 38px; padding: 8px 0; border-radius: 10px; font-size: 14px; background: #222b36; color: #e8edf2; flex: 0 0 auto; }
+.rv-points button.won { box-shadow: inset 0 -4px 0 #6bff9e; }
+.rv-points button.lost { box-shadow: inset 0 -4px 0 #ff6b6b; }
+.rv-points button.on { background: var(--accent); color: #1a0d02; }
+.rv-card { width: 100%; max-width: 400px; min-height: 84px; background: var(--panel); border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.rv-shots { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; font-size: 15px; font-weight: 800; }
+.rv-shots span { background: #222b36; border-radius: 8px; padding: 3px 7px; }
+.rv-shots span.now { outline: 2px solid var(--accent); }
+.rv-ctl { width: 100%; max-width: 400px; }
+
+/* how to */
+.hrow { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.hrow .hi { font-size: 22px; min-width: 44px; text-align: center; font-weight: 900; color: var(--accent); }
+.glow.left.gold { background: linear-gradient(90deg, rgba(255,211,77,0.9), rgba(255,211,77,0)); }
+.glow.right.gold { background: linear-gradient(270deg, rgba(255,211,77,0.9), rgba(255,211,77,0)); }
+.glow.left.red { background: linear-gradient(90deg, rgba(255,77,77,0.9), rgba(255,77,77,0)); }
+.glow.right.red { background: linear-gradient(270deg, rgba(255,77,77,0.9), rgba(255,77,77,0)); }
+
+/* simple game screen: one big picture, one word */
+#s-game { padding-top: calc(8px + env(safe-area-inset-top)); }
+#s-game canvas.table { flex: 1 1 auto; max-width: 480px; }
+#s-game #status-big { font-size: 40px; }
+#s-game #status-small, #s-game #readout { display: none; }
+#s-game .center { min-height: 52px; }
+button.leave { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 12px; min-width: 0; width: 44px; height: 44px; padding: 0; border-radius: 22px; z-index: 6; font-size: 18px; }
+.failcard { padding: 8px 12px; gap: 6px; }
+#btn-flag { background: transparent; color: var(--dim); font-size: 13px; padding: 4px 10px; }

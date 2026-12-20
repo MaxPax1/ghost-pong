@@ -5,7 +5,7 @@ import { devicePid } from './net.js';
 
 const SERVER = location.hostname.endsWith('github.io') ? 'https://ghost-pong.maksmalenica.workers.dev' : location.origin;
 const URL_LOG = SERVER + '/api/log';
-const VERSION = '2026-12-20b';
+const VERSION = '2026-12-20c';
 
 let queue = [];
 let enabled = () => true;

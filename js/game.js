@@ -8,23 +8,27 @@ const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
 const WINDOW = { easy: 340, normal: 240, hard: 160 };   // half-width of the hit window at speed 1, ms
 
 // ---- SPEED: the one skill layer ----
-// Every ball has a speed (1, 2, 3 … no cap). Perfect hit: +1. Good: stays. Scraped (just in
-// the window): -1. Speed stacks for BOTH players. That's the whole skill layer.
+// Every ball has a speed (1, 2, 3 … no cap). Perfect hit: +1. Good: stays.
+// "Just made it" (very early/late but still in): the ball POPS UP. The other player gets a
+// SMASH CHANCE: swing hard on it and it's a smash (speed +3). Speed stacks for everyone.
 // The count-in (tok · tok · tok · PING) always has the same tempo. Speed only shortens the
 // quiet part of the flight BEFORE the count-in.
 export const BEAT = 0.3;                              // seconds per count-in beat, never changes
 export const COUNT_IN = 3 * BEAT * 1000;              // ms from the first tok to the PING
 const LEAD = 1700;                                    // ms of flight before the count-in at speed 1
 const MIN_LEAD = 200;
+const SITTER_LEAD = 2000;                             // a popped-up ball floats: lots of time to wind up
+export const HARD = 0.6;                              // swing strength that counts as a smash
 
 export function flightFor(speed, tableF = 1) {
   return Math.round(Math.max(MIN_LEAD, LEAD * tableF * Math.pow(0.82, Math.max(0, speed - 1))) + COUNT_IN);
 }
 
 // The window narrows a little as speed climbs, so rallies end one day (never below 60%).
+// A smash is a bit harder to return still.
 export function halfWindow(ball, difficulty = 'easy') {
-  const sp = ball.speed || 1;
-  return (WINDOW[difficulty] || WINDOW.easy) * Math.max(0.6, 1 - 0.03 * (sp - 1));
+  const sp = ball.sitter ? 1 : (ball.speed || 1);
+  return (WINDOW[difficulty] || WINDOW.easy) * Math.max(0.6, 1 - 0.03 * (sp - 1)) * (ball.smash ? 0.85 : 1);
 }
 
 export function grade(dt, hw) {
@@ -32,27 +36,33 @@ export function grade(dt, hw) {
   return r <= 0.35 ? 'perfect' : r <= 0.75 ? 'good' : 'scraped';
 }
 
-export function nextSpeed(incSpeed, gr) {
-  const sp = incSpeed == null ? 1 : incSpeed + (gr === 'perfect' ? 1 : gr === 'scraped' ? -1 : 0);
-  return Math.max(1, sp);
+// What the next ball looks like after hitting `inc` (null = a serve) with grade `gr`.
+// base = the rally speed (a sitter keeps the speed it interrupted).
+export function nextBall(inc, gr, strength = 0) {
+  if (!inc) return { speed: 1, base: 1 };
+  const base = inc.sitter ? (inc.base || 1) : (inc.speed || 1);
+  if (gr === 'scraped') return { speed: base, base, sitter: true };            // popped up
+  if (inc.sitter && strength >= HARD) {
+    const sp = base + 3 + (gr === 'perfect' ? 1 : 0);
+    return { speed: sp, base: sp, smash: true };
+  }
+  const sp = base + (gr === 'perfect' ? 1 : 0);
+  return { speed: sp, base: sp };
 }
 
 // Turn a swing into a shot. The hitter decides the side by aiming (pointing the tip).
-export function makeShot(sw, { speed = 1, tableF = 1, serve = false } = {}) {
+export function makeShot(sw, { speed = 1, base = speed, sitter = false, smash = false, tableF = 1, serve = false, grade: gr = null, dt = null } = {}) {
   // the hitter's right is the receiver's left (they face each other)
-  const x = clamp(-(sw.aim || 0) + 0.3 * (sw.sidespin || 0));
+  const x = sitter || smash ? clamp(-(sw.aim || 0)) : clamp(-(sw.aim || 0) + 0.3 * (sw.sidespin || 0));
+  const flight = sitter ? Math.round(SITTER_LEAD * tableF + COUNT_IN) : flightFor(speed, tableF);
   return {
-    speed, flight: flightFor(speed, tableF), x,
-    spin: sw.spin || 0, sidespin: sw.sidespin || 0, strength: sw.strength,
-    smash: false, serve,
+    speed, base, flight, x,
+    spin: sitter || smash ? 0 : (sw.spin || 0), sidespin: sitter || smash ? 0 : (sw.sidespin || 0),
+    strength: sw.strength, smash, sitter, serve, grade: gr, dt: dt == null ? null : Math.round(dt),
   };
 }
 
-export function gradeText(gr, speed) {
-  if (gr === 'perfect') return { big: 'PERFECT ▲', small: `speed ${speed}` };
-  if (gr === 'scraped') return { big: 'JUST MADE IT ▼', small: `speed ${speed}` };
-  return { big: 'GOOD', small: `speed ${speed}` };
-}
+export const GRADE_ICON = { perfect: '★', good: '✓', scraped: '↥' };
 
 export function requiredStroke(x, hand) {
   if (Math.abs(x) < 0.25) return null;
@@ -64,21 +74,22 @@ export function requiredStroke(x, hand) {
 export function judge(ball, sw, { hand = 'R', spinRules = 'off', difficulty = 'easy', offset = 0 } = {}) {
   const hw = halfWindow(ball, difficulty);
   const dt = sw.t - ball.arrive - offset;
-  if (dt < -hw) return { ok: false, msg: 'TOO EARLY', dt };
-  if (dt > hw) return { ok: false, msg: 'TOO LATE', dt };
+  if (dt < -hw) return { ok: false, msg: 'TOO EARLY', dt, hw };
+  if (dt > hw) return { ok: false, msg: 'TOO LATE', dt, hw };
   const need = requiredStroke(ball.x, hand);
-  // benefit of the doubt: only punish the side when the phone is sure what you swung
-  if (need && sw.sideSure !== false && need !== sw.side) {
-    return { ok: false, msg: `WRONG SIDE: needed a ${need === 'fh' ? 'FOREHAND' : 'BACKHAND'}`, dt };
+  // benefit of the doubt: only punish the side when the phone is sure what you swung.
+  // Never on a smash chance: that moment should be about the smash, not the side.
+  if (need && !ball.sitter && sw.sideSure !== false && need !== sw.side) {
+    return { ok: false, msg: 'WRONG SIDE', need, dt, hw };
   }
   if (spinRules !== 'off' && Math.abs(ball.spin) > 0.25) {
     const req = -30 * ball.spin;                       // topspin needs a closed face, backspin an open one
     const tol = (spinRules === 'real' ? 25 : 45) + 15 * (1 - Math.abs(ball.spin));
     const e = sw.face - req;
-    if (e > tol) return { ok: false, msg: ball.spin > 0 ? 'FLEW LONG: close the face vs topspin' : 'POPPED UP: face too open', dt };
-    if (e < -tol) return { ok: false, msg: ball.spin < 0 ? 'INTO THE NET: open the face vs backspin' : 'INTO THE NET: face too closed', dt };
+    if (e > tol) return { ok: false, msg: ball.spin > 0 ? 'FLEW LONG' : 'FACE TOO OPEN', dt, hw };
+    if (e < -tol) return { ok: false, msg: 'INTO THE NET', dt, hw };
   }
-  return { ok: true, dt, grade: grade(dt, hw) };
+  return { ok: true, dt, hw, grade: grade(dt, hw) };
 }
 
 // 1v1 serve: switches every 2 points, every point from 10-10.

@@ -25,14 +25,14 @@ export default {
     }
     if (url.pathname === '/api/log' && req.method === 'POST') {
       const body = await req.text();
-      if (body.length > 400000) return new Response('too big', { status: 413 });
+      if (body.length > 1500000) return new Response('too big', { status: 413 });
       let j;
       try { j = JSON.parse(body); } catch { return new Response('bad json', { status: 400 }); }
       const evs = Array.isArray(j.events) ? j.events.slice(0, 300) : [];
       const rows = evs.map((e) => ({
         ts: Number(e.ts) || Date.now(), src: 'client',
         pid: clip(j.pid, 40), name: clip(j.name, 24), room: clip(e.room, 8),
-        type: clip(e.type, 40) || 'unknown', data: e.data == null ? null : JSON.stringify(e.data).slice(0, 60000),
+        type: clip(e.type, 40) || 'unknown', data: e.data == null ? null : (() => { const d = JSON.stringify(e.data); return d.length > 300000 ? JSON.stringify({ truncated: true, len: d.length }) : d; })(),
       }));
       ctx.waitUntil(logRows(env, rows));
       return new Response('ok');

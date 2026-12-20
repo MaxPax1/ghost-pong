@@ -136,8 +136,12 @@ export class Sound {
     const path = this._path(b);
     const list = this.flight = [];
 
-    // opponent's hit, far away
-    if (t0 > now - 0.15) this.tok(Math.max(t0, now), this._panner(path(0)), { freq: 2300, gain: 1.4, decay: 0.07, noise: 0.6 }, list);
+    // opponent's hit, far away: a woody knock, no clear pitch (so it never sounds like a cue note)
+    if (t0 > now - 0.15) {
+      if (b.sitter) this._popUp(Math.max(t0, now), this._panner(path(0)), list);
+      else this.tok(Math.max(t0, now), this._panner(path(0)), { freq: b.smash ? 900 : 1300, gain: b.smash ? 1.8 : 1.3, decay: 0.05, noise: 1.2 }, list);
+    }
+    if (b.sitter) { this._sitterIncoming(b, t0, t1, path, list); return; }
 
     // the flight: noise shaped by spin, moving through 3D space
     const p = this._panner(path(0));
@@ -189,6 +193,8 @@ export class Sound {
     wh.start(start); wh.stop(t1 + 0.06);
     list.push(wh);
 
+    if (b.smash) this._roar(start, t1, p, list);
+
     // Countdown at ONE fixed tempo, whatever the speed:  TOK … tok … tok … PING!  -> swing on the PING.
     // Speed only shortens the quiet flight before it. Notes rise; their pitch also tells the side.
     const beat = 0.3;   // = BEAT in game.js
@@ -201,6 +207,68 @@ export class Sound {
       this.note(t, near, notes[3 - k], 0.3 + 0.1 * (3 - k), 0.08, list);
     }
     if (t1 > now - 0.02) this.note(Math.max(t1, now), near, notes[3], 1.0, 0.4, list, true); // bright: HIT NOW
+  }
+
+  // The ball pops up off a mis-hit: a low "boing" upward (stays well below the cue notes).
+  _popUp(when, dest, list) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(220, when); o.frequency.exponentialRampToValueAtTime(520, when + 0.22);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(0.45, when + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, when + 0.3);
+    o.connect(g); g.connect(dest); o.start(when); o.stop(when + 0.32);
+    list?.push(o);
+    this.tok(when, dest, { freq: 700, gain: 0.9, decay: 0.06, noise: 1.2 }, list);
+  }
+
+  // SMASH CHANCE: the ball floats up slowly. Same count-in TEMPO as always, but the three
+  // beats are deep drum hits climbing C-E-G with a rising whoosh under them, and the PING is
+  // a big golden C-major chord. Its top note (C6) is heard only once: on the chord.
+  _sitterIncoming(b, t0, t1, path, list) {
+    const ctx = this.ctx, now = ctx.currentTime;
+    const p = this._panner(path(0));
+    const start = Math.max(t0, now);
+    for (let i = 1; i <= 8; i++) { const u = i / 8, t = t0 + u * (t1 - t0); if (t > start) this._pos(p, path(u), t, true); }
+    // lazy floating hum
+    const h = ctx.createOscillator(); h.type = 'triangle';
+    h.frequency.setValueAtTime(196, start); h.frequency.linearRampToValueAtTime(262, t1);
+    const v = ctx.createOscillator(); v.frequency.value = 4; const vg = ctx.createGain(); vg.gain.value = 8;
+    v.connect(vg); vg.connect(h.frequency);
+    const hg = ctx.createGain();
+    hg.gain.setValueAtTime(0.0001, start); hg.gain.linearRampToValueAtTime(0.06, start + 0.4); hg.gain.linearRampToValueAtTime(0.0001, t1 - 0.9);
+    h.connect(hg); hg.connect(p); h.start(start); h.stop(t1); v.start(start); v.stop(t1);
+    list.push(h, v);
+    const beat = 0.3, near = this._panner(path(0.97));
+    // rising whoosh across the count-in
+    const rs = Math.max(now, t1 - 3 * beat - 0.1);
+    const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2;
+    f.frequency.setValueAtTime(300, rs); f.frequency.exponentialRampToValueAtTime(5000, t1);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, rs); g.gain.exponentialRampToValueAtTime(0.3, t1 - 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.05);
+    src.connect(f); f.connect(g); g.connect(near); src.start(rs, Math.random()); src.stop(t1 + 0.08);
+    list.push(src);
+    // three deep drum beats climbing C5 E5 G5, then the chord
+    [523, 659, 784].forEach((fr, i) => {
+      const t = t1 - (3 - i) * beat;
+      if (t <= now) return;
+      this.tok(t, near, { freq: 160 + 40 * i, gain: 1.4, decay: 0.12, noise: 0.6 }, list);
+      this.note(t, near, fr, 0.3 + 0.1 * i, 0.12, list);
+    });
+    const ct = Math.max(t1, now);
+    [523, 659, 784, 1047].forEach((fr, i) => this.note(ct, near, fr, i === 3 ? 0.55 : 0.4, 0.6, list, i === 3));
+  }
+
+  // INCOMING SMASH: a low roar under the normal count-in. Danger.
+  _roar(start, t1, dest, list) {
+    const ctx = this.ctx;
+    const r = ctx.createOscillator(); r.type = 'sawtooth';
+    r.frequency.setValueAtTime(55, start); r.frequency.exponentialRampToValueAtTime(110, t1);
+    const rf = ctx.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 380;
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(0.0001, start); rg.gain.exponentialRampToValueAtTime(0.3, t1 - 0.02); rg.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.05);
+    r.connect(rf); rf.connect(rg); rg.connect(dest); r.start(start); r.stop(t1 + 0.08);
+    list.push(r);
   }
 
   // Someone else's rally (group mode): a quiet distant hit from their direction.
@@ -226,9 +294,10 @@ export class Sound {
   }
 
   // Sound test: a full ball to one side (x: -1 left, +1 right).
-  testBall(x, spin = 0) {
+  testBall(x, spin = 0, extra = {}) {
     const now = performance.now() + this.latency;
-    this.playIncoming({ hit: now + 100, arrive: now + 2700, x, x0: 0, spin, sidespin: 0, strength: 0.5 });
+    const flight = extra.sitter ? 3000 : extra.smash ? 1300 : 2600;
+    this.playIncoming({ hit: now + 100, arrive: now + 100 + flight, x, x0: 0, spin, sidespin: 0, strength: 0.5, ...extra });
   }
 
   stopIncoming() {
@@ -257,10 +326,17 @@ export class Sound {
     src.start(start, Math.random()); src.stop(t1 + 0.05);
   }
 
-  // My own paddle hit: right here.
+  // My own paddle hit, right here. It tells you how you hit:
+  //   perfect = crisp bright crack · good = normal tok · just made it = dull thud + the ball popping up
+  //   smash = crack + bass boom
   myHit(shot) {
     const ctx = this.ctx, t = ctx.currentTime;
-    this.tok(t, this.master, { freq: 1700 + 900 * shot.strength, gain: 1.3, decay: 0.07, noise: 0.7 });
+    if (shot.smash) { this.smashHit(); return; }
+    if (shot.sitter) { this.tok(t, this.master, { freq: 650, gain: 1.2, decay: 0.09, noise: 1.4 }); this._popUp(t + 0.05, this.master); return; }
+    if (shot.grade === 'perfect') {
+      this.tok(t, this.master, { freq: 3000, gain: 1.4, decay: 0.05, noise: 1 });
+      this._tone(2093, 2093, 0.12, 0.12, 'sine', 0.03);
+    } else this.tok(t, this.master, { freq: 1900, gain: 1.3, decay: 0.07, noise: 0.7 });
     if (Math.abs(shot.spin) > 0.15) {
       const n = ctx.createBufferSource(); n.buffer = this.noise;
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 3;
@@ -269,7 +345,16 @@ export class Sound {
       const g = ctx.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
       n.connect(f); f.connect(g); g.connect(this.master); n.start(t); n.stop(t + 0.15);
     }
-    if (shot.smash) this._tone(120, 60, 0.15, 0.9, 'sine');
+  }
+
+  smashHit() {
+    const ctx = this.ctx, t = ctx.currentTime;
+    const n = ctx.createBufferSource(); n.buffer = this.noise;
+    const nf = ctx.createBiquadFilter(); nf.type = 'highpass'; nf.frequency.value = 1500;
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.9, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    n.connect(nf); nf.connect(ng); ng.connect(this.master); n.start(t); n.stop(t + 0.14);
+    this.tok(t, this.master, { freq: 2600, gain: 1.3, decay: 0.08, noise: 1 });
+    this._tone(150, 40, 0.5, 1.0, 'sine');
   }
 
   whiff() {
