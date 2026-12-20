@@ -25,12 +25,12 @@ export function flightFor(speed, { tableF = 1, difficulty = 'easy' } = {}) {
 // The window shrinks more slowly than the flight time: fast rallies get hard, never luck.
 export function halfWindow(ball, difficulty = 'easy') {
   const base = WINDOW[difficulty] || WINDOW.easy;
-  return Math.max(85, base * clamp(Math.sqrt(ball.flight / 2200), 0.45, 1.15));
+  return Math.max(85, base * clamp(Math.sqrt(ball.flight / 2200), 0.8, 1.15));
 }
 
 export function grade(dt, hw) {
   const r = Math.abs(dt) / hw;
-  return r <= 0.35 ? 'perfect' : r <= 0.7 ? 'good' : 'scraped';
+  return r <= 0.35 ? 'perfect' : r <= 0.8 ? 'good' : 'scraped';
 }
 
 // Did the receiver get the ball back at all? (no "out" balls: quality is about speed)

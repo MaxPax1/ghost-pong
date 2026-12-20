@@ -148,19 +148,21 @@ export class Sound {
       if (t > start) this._pos(p, path(u), t, true);
     }
     const spin = b.spin || 0, aspin = Math.abs(spin);
+    // Count-in tempo: never faster than 0.2 s a beat, so the PING is always easy to anticipate.
+    const beat = Math.min(0.32, Math.max(0.2, 0.22 * T));
+    const duck = t1 - 3 * beat - 0.08;     // flight sounds get out of the way of the count-in
 
     if (b.sitter) this._sitterFlight(start, t0, t1, p, list);
     else if (b.smash) this._smashFlight(start, t1, p, list);
     else {
       // Spin = the same whirr, in opposite directions (rising vs falling, fast vs slow flutter).
-      if (Math.abs(spin) > 0.15) this._spinWhirr(Math.sign(spin), start, t0, t1, p, aspin, list, t0 > now - 0.15);
+      if (Math.abs(spin) > 0.15) this._spinWhirr(Math.sign(spin), start, t0, t1, p, aspin, list, t0 > now - 0.15, duck);
       else this._air(start, t1, p, 0.08, list);
       this._whistle(start, t0, t1, p, list);
     }
 
     // Countdown at a steady tempo:  TOK … tok … tok … PING!   -> swing on the PING.
     // It speeds up with the ball. The first TOK is the bounce on your side.
-    const beat = Math.min(0.32, Math.max(0.1, 0.22 * T));
     const near = this._panner(path(0.97));
     if (b.sitter) { this._smashChance(t1, beat, path, near, list); return; }
     const notes = Sound.cueNotes(b.x);
@@ -207,7 +209,7 @@ export class Sound {
   //   topspin  (dir +1): sweeps UP 500→4000 Hz, fast tight flutter ("brrrr↑"), quick flick up at the hit
   //   backspin (dir -1): sweeps DOWN 4000→400 Hz, slow deep wobble ("wub-wub↓"), quick flick down at the hit
   // More spin = louder and stronger flutter.
-  _spinWhirr(dir, start, t0, t1, dest, amt, list, signature) {
+  _spinWhirr(dir, start, t0, t1, dest, amt, list, signature, duck = t1) {
     const ctx = this.ctx;
     const up = dir > 0;
     const level = 0.16 + 0.3 * amt;
@@ -226,12 +228,17 @@ export class Sound {
     f.frequency.exponentialRampToValueAtTime(up ? hi : lo, t1);
     amp.gain.setValueAtTime(0.0001, start);
     amp.gain.linearRampToValueAtTime(level * 0.45, start + 0.15);
-    amp.gain.linearRampToValueAtTime(level, t1 - 0.02);
+    if (duck > start + 0.2) {
+      // full whirr through the flight, then it sinks under the count-in so it can't sound like beats
+      amp.gain.linearRampToValueAtTime(level, duck);
+      amp.gain.linearRampToValueAtTime(level * 0.3, duck + 0.1);
+      amp.gain.linearRampToValueAtTime(level * 0.3, t1 - 0.02);
+    } else amp.gain.linearRampToValueAtTime(level * 0.3, t1 - 0.02);
     amp.gain.linearRampToValueAtTime(0.0001, t1 + 0.06);
     const lfo = this._osc('sine', list), lg = ctx.createGain();
     if (up) { lfo.frequency.setValueAtTime(28 + 20 * amt, start); lfo.frequency.linearRampToValueAtTime(40 + 25 * amt, t1); }
-    else { lfo.frequency.setValueAtTime(9 + 3 * amt, start); lfo.frequency.linearRampToValueAtTime(5, t1); }
-    lg.gain.value = level * 0.85;          // deep flutter: clearly audible
+    else { lfo.frequency.setValueAtTime(16 + 4 * amt, start); lfo.frequency.linearRampToValueAtTime(12, t1); }  // a warble, not a pulse you could count
+    lg.gain.value = level * 0.6;           // deep flutter: clearly audible
     lfo.connect(lg); lg.connect(amp.gain);
     src.connect(f); f.connect(amp); amp.connect(dest);
     src.start(start, Math.random()); src.stop(t1 + 0.1);
