@@ -10,6 +10,9 @@ const MIN_PEAK_ROT = 450;  // deg/s: weaker than this is a fidget, not a swing (
 const MIN_PEAK_ACC = 6;    // m/s^2
 const REC_PEAK_ROT = 250;  // while calibrating: accept soft swings too, to learn this player's range
 const REC_PEAK_ACC = 3;
+// A calibrated player's thresholds never go above these: people swing softer in a game than when calibrating.
+const CAL_MAX_ROT = 300;
+const CAL_MAX_ACC = 4;
 const HIST_MS = 4000;
 const REC_COOLDOWN = 1000; // ms after each calibration swing      // raw motion kept for the "flag this" button
 const MAX_SWING_MS = 650;
@@ -96,8 +99,8 @@ export class Motion {
       if (s.acc > peakAcc) peakAcc = s.acc;
     }
     const rec = !!this.recorder;
-    const minRot = rec ? REC_PEAK_ROT : (this.calib?.minRot || MIN_PEAK_ROT);
-    const minAcc = rec ? REC_PEAK_ACC : (this.calib?.minAcc || MIN_PEAK_ACC);
+    const minRot = rec ? REC_PEAK_ROT : Math.min(CAL_MAX_ROT, this.calib?.minRot || MIN_PEAK_ROT);
+    const minAcc = rec ? REC_PEAK_ACC : Math.min(CAL_MAX_ACC, this.calib?.minAcc || MIN_PEAK_ACC);
     if (peak.rot < minRot || peakAcc < minAcc) {
       if (peak.rot > 0.6 * minRot) this.lastWeak = { t: peak.t, peakRot: Math.round(peak.rot), peakAcc: Math.round(peakAcc * 10) / 10, minRot, minAcc };
       if (peak.rot > 0.6 * minRot) this.onWeak?.(this.lastWeak);
@@ -169,8 +172,8 @@ export class Motion {
     });
     // This player's own detection thresholds: a soft swing of THEIRS still counts.
     const all = [...fh, ...bh];
-    const minRot = Math.round(clamp(0.5 * Math.min(...all.map((f) => f.peakRot)), 260, MIN_PEAK_ROT));
-    const minAcc = Math.round(clamp(0.45 * Math.min(...all.map((f) => f.peakAcc)), 2.5, MIN_PEAK_ACC) * 10) / 10;
+    const minRot = Math.round(clamp(0.35 * Math.min(...all.map((f) => f.peakRot)), 220, CAL_MAX_ROT));
+    const minAcc = Math.round(clamp(0.25 * Math.min(...all.map((f) => f.peakAcc)), 2.5, CAL_MAX_ACC) * 10) / 10;
     this.calib = { k, fh: side(fh, nF), bh: side(bh, nB), minRot, minAcc, v: 3 };
     localStorage.setItem('gp.calib', JSON.stringify(this.calib));
     return { ok: true };

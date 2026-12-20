@@ -296,7 +296,7 @@ export class Sound {
   // Sound test: a full ball to one side (x: -1 left, +1 right).
   testBall(x, spin = 0, extra = {}) {
     const now = performance.now() + this.latency;
-    const flight = extra.sitter ? 3000 : extra.smash ? 1300 : 2600;
+    const flight = extra.smash ? 1200 : 1900;
     this.playIncoming({ hit: now + 100, arrive: now + 100 + flight, x, x0: 0, spin, sidespin: 0, strength: 0.5, ...extra });
   }
 

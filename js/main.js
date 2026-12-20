@@ -430,12 +430,78 @@ function seatingText(players) {
   if (players.length < 3) return '';
   return 'Sit around the table in this order. The next name sits on your RIGHT: ' + players.map((p) => p.name).join(' → ') + ' → back to ' + players[0].name;
 }
+// Seats around a round table, seen from above. You sit at the bottom; the next player in the
+// list sits on your RIGHT, so the list runs counter-clockwise. The host can drag a name onto
+// another seat (or tap two names) to swap them, so the order matches where people really stand.
+let seatPick = null;
+function seatsHTML(players, editable) {
+  const n = players.length, R = 112, C = 150;
+  const meI = Math.max(0, players.findIndex((p) => p.pid === net?.myId));
+  const chips = players.map((p, i) => {
+    const a = Math.PI / 2 - ((i - meI) * 2 * Math.PI) / n;
+    const x = C + R * Math.cos(a), y = C + R * Math.sin(a);
+    const cls = ['seat', p.pid === net?.myId ? 'me' : '', seatPick === i ? 'pick' : ''].join(' ');
+    return `<div class="${cls}" data-i="${i}" style="left:${x}px;top:${y}px">${esc(p.name)}</div>`;
+  }).join('');
+  return `<div class="seats${editable ? ' edit' : ''}"><div class="rtable">🏓</div>${chips}</div>`;
+}
+function swapSeats(i, j) {
+  if (i === j || !lobby || !net?.isHost) return;
+  const L = lobby.players; [L[i], L[j]] = [L[j], L[i]];
+  seatPick = null;
+  haptic();
+  broadcastLobby();
+}
+function wireSeats(box) {
+  const root = box.querySelector('.seats.edit');
+  if (!root) return;
+  let drag = null;
+  root.querySelectorAll('.seat').forEach((el) => {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      drag = { el, i: Number(el.dataset.i), x0: e.clientX, y0: e.clientY, left: parseFloat(el.style.left), top: parseFloat(el.style.top), moved: false };
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || drag.el !== el) return;
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (Math.hypot(dx, dy) > 8) drag.moved = true;
+      if (drag.moved) { el.classList.add('drag'); el.style.left = drag.left + dx + 'px'; el.style.top = drag.top + dy + 'px'; }
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (!drag || drag.el !== el) return;
+      const d = drag; drag = null;
+      if (!d.moved) {                                  // tap: pick, then tap another to swap
+        if (seatPick == null) { seatPick = d.i; renderLobby(); } else if (seatPick === d.i) { seatPick = null; renderLobby(); } else swapSeats(seatPick, d.i);
+        return;
+      }
+      // dropped: swap with the nearest other seat
+      const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      let best = null, bd = 1e9;
+      root.querySelectorAll('.seat').forEach((o) => {
+        if (o === el) return;
+        const q = o.getBoundingClientRect(), dd = Math.hypot(q.left + q.width / 2 - cx, q.top + q.height / 2 - cy);
+        if (dd < bd) { bd = dd; best = Number(o.dataset.i); }
+      });
+      if (best != null && bd < 70) swapSeats(d.i, best); else renderLobby();
+    });
+  });
+}
 function renderLobby() {
   if (!lobby) return;
   const host = net?.isHost;
-  const html = lobby.players.map((p) => `<span class="${p.pid === net?.myId ? 'me' : ''}">${esc(p.name)}</span>`).join('');
-  $(host ? '#host-players' : '#join-players').innerHTML = html;
-  $(host ? '#host-seat' : '#join-seat').textContent = seatingText(lobby.players);
+  const box = $(host ? '#host-players' : '#join-players');
+  if (lobby.players.length >= 3) {
+    box.innerHTML = seatsHTML(lobby.players, host);
+    wireSeats(box);
+    $(host ? '#host-seat' : '#join-seat').textContent = host
+      ? 'Stand around the table like this. Drag a name (or tap two) to swap places.'
+      : 'Stand around the table like this. The host can move people.';
+  } else {
+    seatPick = null;
+    box.innerHTML = lobby.players.map((p) => `<span class="${p.pid === net?.myId ? 'me' : ''}">${esc(p.name)}</span>`).join('');
+    $(host ? '#host-seat' : '#join-seat').textContent = '';
+  }
   if (host) {
     const n = lobby.players.length;
     $('#btn-host-start').disabled = n < 2;
@@ -582,14 +648,7 @@ class Match {
     sound.latency = 0;
     this.timers = [];
     this.best = Number(localStorage.getItem('gp.best') || 0);
-    this.view = new TableView($('#table'));
     this.tick = setInterval(() => this.update(), 25);
-    const loop = () => {
-      if (match !== this) return;
-      if (current === 's-game') { this.view.alive = this.alive; this.view.ball = this.ball; this.view.draw(); }
-      this.raf = requestAnimationFrame(loop);
-    };
-    this.raf = requestAnimationFrame(loop);
     this.reset();
   }
 
@@ -603,13 +662,12 @@ class Match {
     this.streak = 0;
     this.ball = null;
     this.rec = { points: [], cur: null, started: Date.now() };
-    this.view.setPlayers(this.players.map((p) => p.name), this.me, this.alive);
-    this.view.speed = null;
+    this.setSpeed(null);
     $('#over').classList.add('hidden');
     $('#readout').textContent = '';
     this.hideFail();
     if (this.group) this.status('GET IN POSITION', seatingText(this.players));
-    this.startPoint(this.group ? 4000 : 1200);
+    this.startPoint(this.group ? 3000 : 1000);
   }
 
   name(i) { return i === this.me ? 'YOU' : this.players[i].name; }
@@ -630,12 +688,32 @@ class Match {
     $('#status-small').textContent = small;
   }
 
-  // Everything lives in the one table picture: scores next to the seats, a dot for the server.
+  // Big score at the top: 1v1 two numbers, group names + hearts, training the streak.
   render() {
-    this.view.server = this.phase === 'over' || this.kind === 'train' ? -1 : this.server;
-    if (this.kind === 'train') this.view.vals = this.players.map((_, i) => (i === this.me ? this.streak : ''));
-    else if (this.group) this.view.vals = this.lives.map((l) => '♥'.repeat(Math.max(0, l)));
-    else this.view.vals = this.score.slice();
+    const srv = this.phase === 'over' || this.kind === 'train' ? -1 : this.server;
+    const b = $('#board');
+    b.classList.toggle('two', !this.group);
+    if (this.kind === 'train') {
+      b.innerHTML = `<div class="p me"><div class="lbl">STREAK</div><div class="num">${this.streak}</div><div class="lbl">best ${this.best}</div></div>`;
+      return;
+    }
+    const order = this.group ? this.players.map((_, i) => i) : [this.me, 1 - this.me];
+    b.innerHTML = order.map((i) => {
+      const cls = ['p', i === this.me ? 'me' : '', this.ball && !this.ball.done && this.ball.to === i ? 'ball' : '', this.alive[i] ? '' : 'out'].join(' ');
+      const val = this.group ? `<div class="lives">${'♥'.repeat(Math.max(0, this.lives[i])) || '✗'}</div>` : `<div class="num">${this.score[i]}</div>`;
+      return `<div class="${cls}"><div class="lbl">${esc(this.name(i))}</div>${val}<div class="srv ${i === srv ? 'on' : ''}"></div></div>`;
+    }).join('');
+  }
+
+  // The big speed number in the middle. kind: '' | 'chance' | 'smash'
+  setSpeed(sp, kind = '') {
+    const el = $('#speed');
+    if (sp == null) { el.innerHTML = ''; el.className = 'speed'; this.shownSpeed = null; return; }
+    const up = this.shownSpeed != null && sp > this.shownSpeed;
+    el.innerHTML = `${sp}<small>SPEED</small>`;
+    el.className = 'speed ' + kind;
+    if (up || kind === 'smash') { void el.offsetWidth; el.classList.add('up'); }
+    this.shownSpeed = sp;
   }
 
   startPoint(delay) {
@@ -654,7 +732,7 @@ class Match {
         sound.serveCue(); haptic();
       } else {
         this.status(this.group ? `${this.name(s)} SERVES` : this.kind === 'train' ? '👂 GET READY' : '👂 THEIR SERVE', this.alive[this.me] ? '' : "you're out · watch the others");
-        if (this.kind !== 'net') this.later(() => this.botServe(), 1000 + Math.random() * 900);
+        if (this.kind !== 'net') this.later(() => this.botServe(), 600 + Math.random() * 500);
       }
     }, delay);
   }
@@ -720,12 +798,12 @@ class Match {
   // What a shot looks like in one line: icon + word, and a small line under it.
   shotStatus(shot, inc, by) {
     const who = by === this.me ? '' : `${this.name(by)}: `;
-    if (shot.serve) return ['● SERVE', 'speed 1', ''];
-    if (shot.smash) return ['💥 SMASH!', `${who}speed ${shot.speed}`, 'smash'];
-    if (shot.sitter) return ['↥ POPPED UP', by === this.me ? 'too early/late: they get a smash chance' : `${who}popped it up`, 'bad'];
-    if (inc && inc.smash) return ['🛡 RETRIEVED!', `speed ${shot.speed}`, 'good'];
-    if (shot.grade === 'perfect') return ['★ PERFECT', `speed ▲ ${shot.speed}`, 'good'];
-    return ['✓ GOOD', `speed ${shot.speed}`, 'good'];
+    if (shot.serve) return ['● SERVE', '', ''];
+    if (shot.smash) return ['💥 SMASH!', `${who}+5 speed`, 'smash'];
+    if (shot.sitter) return ['↥ POPPED UP', by === this.me ? 'not clean · they get a smash chance' : `${who}popped it up`, 'bad'];
+    if (inc && inc.smash) return ['🛡 RETRIEVED!', '', 'good'];
+    if (shot.grade === 'perfect') return ['★ PERFECT', '+1 speed', 'good'];
+    return ['✓ GOOD', '', 'good'];
   }
 
   // I hit the ball towards player `to`. inc = the ball I returned (null on a serve).
@@ -739,11 +817,9 @@ class Match {
     try { sound.stopIncoming(); sound.myHit(shot); sound.playOutgoing(out); } catch (e) { console.warn('sound', e); }
     haptic(shot.smash ? 40 : undefined); flash('good');
     this.ball = { ...shot, from: this.me, to, hit, arrive: hit + shot.flight, done: false };
-    const [ic, col] = shotIcon(shot);
-    this.view.burst(this.me, ic, col);
-    this.view.speed = shot.speed;
+    this.setSpeed(shot.speed, shot.smash ? 'smash' : '');
     const [big, small, cls] = this.shotStatus(shot, inc, this.me);
-    this.status(big, this.group ? `→ ${this.name(to)} · ${small}` : small, cls);
+    this.status(big, this.group ? `→ ${this.name(to)}${small ? ` · ${small}` : ""}` : small, cls);
     this.record(this.me, to, shot);
     this.render();
     if (this.kind === 'net') {
@@ -767,9 +843,7 @@ class Match {
     this.record(from, to, shot);
     this.render();
     this.later(() => {
-      const [ic, col] = shotIcon(shot);
-      this.view.burst(from, ic, col);
-      this.view.speed = shot.speed;
+      this.setSpeed(shot.speed, to === this.me ? (shot.sitter ? 'chance' : shot.smash ? 'smash' : '') : '');
     }, Math.max(0, hitLocal - performance.now()));
     if (to === this.me) {
       this.hideFail();
@@ -795,7 +869,7 @@ class Match {
       const now = performance.now();
       glowColor(b.sitter ? 'gold' : b.smash ? 'red' : '');
       if (b.sitter) glow(0, 0.3 + 0.7 * clamp((now - b.hit) / (b.arrive - b.hit), 0, 1) ** 2);
-      else if (settings.visual === 'on') glow(b.x, clamp((now - b.hit) / (b.arrive - b.hit), 0, 1) ** 2);
+      else if (settings.visual !== 'off') glow(b.x, clamp((now - b.hit) / (b.arrive - b.hit), 0, 1) ** 2);
       else glow(0, 0);
       // grace period: the swing is only analysed after it finishes
       if (now > b.arrive + timing.offset + G.halfWindow(b, this.cfg.difficulty) + 350) {
@@ -853,14 +927,13 @@ class Match {
     this.ball = null;
     this.clearTimers();
     sound.stopIncoming();
-    this.view.burst(loser, '✗', '#ff6b6b');
-    this.view.speed = null;
+    this.setSpeed(null);
 
     if (this.kind === 'train') {
       if (loser === this.me) { sound.lose(); flash('bad'); }
       this.status(loser === this.me ? `✗ ${FAIL_WORD[info.type] || msg}` : '✓ COACH MISSED', `streak was ${this.streak}`, 'bad');
       if (loser === this.me) this.streak = 0;
-      this.startPoint(2200);
+      this.startPoint(1400);
       return;
     }
 
@@ -879,7 +952,7 @@ class Match {
       if (this.group) this.status(`${this.name(loser)} ${this.alive[loser] ? '−♥' : 'IS OUT'}`, why, b && b.from === this.me ? 'good' : '');
       else this.status('✓ YOUR POINT', `${this.kind === 'bot' ? 'bot' : 'they'}: ${why}`, 'good');
     }
-    if (!this.checkOver()) this.startPoint(2400);
+    if (!this.checkOver()) this.startPoint(1500);
     else this.render();
   }
 
