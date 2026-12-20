@@ -225,7 +225,7 @@ button.armed { background: #6bff9e; color: #04210f; animation: pulse 0.5s ease-i
 
 /* opening screen logo + credit */
 .logo-mark { width: 221px; height: auto; margin-bottom: -6px; }
-.byline { position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); margin: 0; font-size: 13px; letter-spacing: 2px; color: var(--dim); }
+.byline { position: absolute; left: 0; right: 0; bottom: calc(18px + env(safe-area-inset-bottom)); margin: 0; font-size: 17px; font-weight: 700; letter-spacing: 3px; color: #9aa6b2; }
 #s-start #btn-start { margin-top: 36px; }
 
 /* home */
