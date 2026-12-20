@@ -1,6 +1,6 @@
-// All sound is synthesised with Web Audio. The incoming ball is a 3D (HRTF) source that
-// flies from the opponent to you, so with earbuds you hear which side it comes to.
-// Listener sits at the origin facing -z; +x is your right.
+// All sound is synthesised with Web Audio. The incoming ball is panned clearly to the
+// side it's going to (earbuds) and the count-in notes are higher for right, lower for
+// left (works on the speaker too). Distance = volume + brightness.
 
 export class Sound {
   constructor() {
@@ -50,22 +50,34 @@ export class Sound {
     return this.ctx.currentTime + (ms - performance.now()) / 1000 - (compensate ? this.latency / 1000 : 0);
   }
 
+  // A "place" in the room: clear stereo pan for the side, volume + brightness for distance.
+  // (Real 3D/HRTF sound turned out too subtle: far away, the side was barely audible.)
+  // pos = { pan: -1 left … +1 right, dist: metres }
   _panner(pos) {
-    const p = this.ctx.createPanner();
-    p.panningModel = 'HRTF';
-    p.distanceModel = 'inverse';
-    p.refDistance = 0.7;
-    p.rolloffFactor = 1.1;
-    this._pos(p, pos, this.ctx.currentTime, false);
-    p.connect(this.master);
-    return p;
+    const ctx = this.ctx;
+    const input = ctx.createGain();
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.5;
+    const sp = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    input.connect(lp);
+    if (sp) { lp.connect(sp); sp.connect(this.master); } else lp.connect(this.master);
+    input._lp = lp; input._sp = sp;
+    this._pos(input, pos, ctx.currentTime, false);
+    return input;
   }
 
-  _pos(p, [x, y, z], t, ramp) {
-    if (p.positionX) {
-      const m = ramp ? 'linearRampToValueAtTime' : 'setValueAtTime';
-      p.positionX[m](x, t); p.positionY[m](y, t); p.positionZ[m](z, t);
-    } else p.setPosition(x, y, z);
+  _pos(node, { pan, dist }, t, ramp) {
+    const m = ramp ? 'linearRampToValueAtTime' : 'setValueAtTime';
+    const near = Math.max(0, Math.min(1, 1 - (dist - 0.3) / 3));   // 0 far … 1 at your paddle
+    node.gain[m](0.3 + 0.9 * near, t);
+    node._lp.frequency[m](1800 + 14000 * near * near, t);
+    if (node._sp) node._sp.pan[m](Math.max(-1, Math.min(1, pan)), t);
+  }
+
+  // How far left/right a ball at x sounds at the moment it reaches you.
+  // Exaggerated on purpose: any ball off-centre is clearly on its side.
+  static sidePan(x) {
+    if (Math.abs(x) < 0.2) return x * 0.6;
+    return Math.sign(x) * Math.min(1, 0.5 + 0.55 * Math.abs(x));
   }
 
   // A short percussive "tok" (ball on paddle / table).
@@ -95,16 +107,24 @@ export class Sound {
   }
 
   // Ball path from the opponent (u=0) to you (u=1).
+  // The ball is on its final side from the moment it's hit (already ~60% of the way
+  // over) and drifts further out as it comes closer. Sidespin only bends it later
+  // within that side; it never starts on the wrong side.
   _path(b) {
     const D = this.distance;
-    const xs = b.x0 * 0.5, xe = b.x * 0.65;
-    const k = 1 + Math.abs(b.sidespin || 0) * 1.8;   // sidespin = late curve
-    return (u) => {
-      const x = xs + (xe - xs) * Math.pow(u, k);
-      const z = -D + (D - 0.3) * u;
-      const y = u < 0.72 ? 0.05 + 0.25 * Math.sin(Math.PI * u / 0.72) - 0.5 * u : -0.45 + 0.4 * (u - 0.72) / 0.28;
-      return [x, y, z];
-    };
+    const end = Sound.sidePan(b.x);
+    const ss = Math.min(1, Math.abs(b.sidespin || 0));
+    const start = end * (0.6 - 0.3 * ss);
+    const k = 1 + ss * 1.5;
+    return (u) => ({ pan: start + (end - start) * Math.pow(u, k), dist: D - (D - 0.3) * u });
+  }
+
+  // Count-in notes by side: left = lower, middle = mid, right = higher.
+  // A second side cue that also works on the phone speaker, without earbuds.
+  static cueNotes(x) {
+    if (x <= -0.2) return [988, 1319];   // B5 → E6
+    if (x >= 0.2) return [1568, 2093];   // G6 → C7
+    return [1175, 1568];                 // D6 → G6
   }
 
   // The ball flying towards me. b = { hit, arrive (perf ms), x, x0, spin, sidespin, strength }
@@ -162,8 +182,9 @@ export class Sound {
     const tb = t1 - 2 * beat;
     const near = this._panner(path(0.97));
     if (tb > now) this.tok(tb, this._panner(path(0.72)), { freq: 1050, gain: 1.6, decay: 0.09, noise: 0.45 }, list);
-    if (t1 - beat > now) this.note(t1 - beat, near, 1319, 0.35, 0.09, list);   // E6, soft
-    if (t1 > now - 0.02) this.note(Math.max(t1, now), near, 1760, 1.0, 0.35, list, true); // A6, bright: HIT NOW
+    const [ti, ping] = Sound.cueNotes(b.x);
+    if (t1 - beat > now) this.note(t1 - beat, near, ti, 0.35, 0.09, list);          // soft
+    if (t1 > now - 0.02) this.note(Math.max(t1, now), near, ping, 1.0, 0.35, list, true); // bright: HIT NOW
   }
 
   // A clean bell-like note (the "hit now" cue). accent adds a sparkle on top.
@@ -198,8 +219,9 @@ export class Sound {
   playOutgoing(o) {
     const ctx = this.ctx, now = ctx.currentTime;
     const t0 = this.at(o.hit, false), t1 = this.at(o.arrive, false), T = t1 - t0;
-    const fwd = this._path({ x: o.x0, x0: -o.x, sidespin: o.sidespin });
-    const path = (u) => fwd(1 - u);
+    // Their right is my left (we face each other), and it's far away, so a smaller pan.
+    const D = this.distance, endPan = -Sound.sidePan(o.x) * 0.6;
+    const path = (u) => ({ pan: endPan * u, dist: 0.3 + (D - 0.3) * u });
     const tb = t0 + 0.72 * T;
     if (tb > now) this.tok(tb, this._panner(path(0.72)), { freq: 1050, gain: 1.2, decay: 0.08, noise: 0.4 });
     const p = this._panner(path(0));
